@@ -1,7 +1,7 @@
 import { enforceManagerApiAccess } from "../../../lib/managerApiGuard";
 import { requireWorkshopInvoiceIssuer } from "../../../lib/workshopAuth";
 import { NextResponse } from "next/server";
-import { supabase } from "../../../lib/supabaseClient";
+import { supabaseAdmin } from "../../../lib/supabaseAdmin";
 
 export async function GET() {
   const managerAccessDenied = await enforceManagerApiAccess(
@@ -12,7 +12,7 @@ export async function GET() {
   if (managerAccessDenied) return managerAccessDenied;
 
   try {
-    const { data, error } = await supabase
+    const { data, error } = await supabaseAdmin
       .from("tax_invoices")
       .select(
         "id, quotation_id, quotation_no, tax_invoice_no, issue_date, issue_time, supply_date, customer_name, address, contact_number, email, customer_vat_number, customer_cr_number, subtotal, discount, additional_discount, taxable_amount, vat_rate, vat_amount, total_amount, items, zatca_qr_payload, zatca_issued_at",
