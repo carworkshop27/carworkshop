@@ -332,7 +332,14 @@ function CentralInvoiceRegisterContent() {
       <QuotationInvoice
         key={selectedInvoice.id}
         quotation={storedQuotation}
-        registerInvoice={original}
+        registerInvoice={{
+          ...original,
+          customer_vat_number:
+            selectedInvoice.corrected_customer_vat_number ||
+            original.customer_vat_number ||
+            selectedInvoice.customer_vat_number ||
+            null,
+        }}
         setActiveScreen={() => setReprintMode(null)}
         backScreen="central-invoice-register"
         backLabel="Back to Register"
@@ -362,7 +369,12 @@ function CentralInvoiceRegisterContent() {
       selectedInvoice.record_classification === "LEGACY_ISSUED";
 
     const originalTaxInvoice = isLegacy
-      ? quotationSnapshot.tax_invoice
+      ? {
+          ...quotationSnapshot.tax_invoice,
+          customer_vat_number:
+            selectedInvoice.corrected_customer_vat_number ||
+            quotationSnapshot.tax_invoice?.customer_vat_number,
+        }
       : {
           ...quotationSnapshot,
           tax_invoice_no: selectedInvoice.invoice_number,
@@ -1083,7 +1095,7 @@ function CentralInvoiceRegisterContent() {
                   ["Invoice Type", SOURCE_LABELS[selectedInvoice.source_type]],
                   ["Classification", CLASS_LABELS[selectedInvoice.record_classification]],
                   ["Customer", selectedInvoice.customer_name],
-                  ["Customer VAT", selectedInvoice.customer_vat_number],
+                  ["Customer VAT", selectedInvoice.corrected_customer_vat_number || selectedInvoice.customer_vat_number],
                   ["Original Invoice", selectedInvoice.original_invoice_number],
                   ["Original Tax Invoice", selectedInvoice.original_tax_invoice_number],
                   ["Taxable Amount", money(selectedInvoice.taxable_amount)],

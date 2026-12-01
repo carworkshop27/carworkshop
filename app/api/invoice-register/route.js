@@ -106,10 +106,53 @@ export async function GET(request) {
         );
       }
 
+      // CW_LEGACY_CORRECTED_CUSTOMER_VAT_V1
+      let correctedCustomerVat = null;
+
+      if (
+        invoice.record_classification === "LEGACY_ISSUED" &&
+        invoice.source_type === "QUOTATION" &&
+        !String(invoice.customer_vat_number || "").trim() &&
+        invoice.original_tax_invoice_number
+      ) {
+        const { data: sourceTax, error: sourceError } =
+          await supabaseAdmin
+            .from("tax_invoices")
+            .select("customer_vat_number")
+            .eq(
+              "tax_invoice_no",
+              invoice.original_tax_invoice_number
+            )
+            .maybeSingle();
+
+        if (sourceError) {
+          console.error(
+            "Legacy invoice VAT lookup:",
+            sourceError.message
+          );
+
+          return Response.json(
+            { error: "Unable to verify corrected customer VAT." },
+            { status: 500 }
+          );
+        }
+
+        const sourceVat = String(
+          sourceTax?.customer_vat_number || ""
+        ).trim();
+
+        if (/^3[0-9]{13}3$/.test(sourceVat)) {
+          correctedCustomerVat = sourceVat;
+        }
+      }
+
       return Response.json(
         {
           success: true,
-          invoice,
+          invoice: {
+            ...invoice,
+            corrected_customer_vat_number: correctedCustomerVat,
+          },
           isHistorical:
             invoice.record_classification === "HISTORICAL",
           isIssued:

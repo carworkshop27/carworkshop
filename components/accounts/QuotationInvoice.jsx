@@ -762,6 +762,11 @@ export default function QuotationInvoice({
                 {quotation.contact_number || quotation.contactNumber || "-"}
               </p>
               <p>{quotation.email || "-"}</p>
+                  {/* CW_NORMAL_INVOICE_CUSTOMER_VAT_V1 */}
+                  <p>
+                    <strong>Customer VAT No: </strong>
+                    {savedInvoice?.customer_vat_number || "N/A"}
+                  </p>
             </div>
 
             <div className="flex flex-col border-y border-r border-teal-300 text-sm">
@@ -1039,6 +1044,11 @@ export default function QuotationInvoice({
                     {quotation.contact_number || quotation.contactNumber || "-"}
                   </p>
                   <p>{quotation.email || "-"}</p>
+                  {/* CW_NORMAL_INVOICE_CUSTOMER_VAT_V1 */}
+                  <p>
+                    <strong>Customer VAT No: </strong>
+                    {savedInvoice?.customer_vat_number || "N/A"}
+                  </p>
                 </div>
 
                 <div className="invoice-print-small-box">
