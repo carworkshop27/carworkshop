@@ -13,7 +13,7 @@ import {
 
 
 
-export default function Invoice({
+function LegacyInvoice({
   job,
   getDamageInfo,
   onPrint,
@@ -494,6 +494,91 @@ export default function Invoice({
             Print Invoice Preview
           </button>
         </div>
+      )}
+    </div>
+  );
+}
+
+
+import OfficialJobInvoice from "./OfficialJobInvoice";
+
+// CW_OFFICIAL_JOB_LAYOUT_V1
+
+export default function Invoice(props) {
+  const job = props.job;
+
+  if (!job) return null;
+
+  // CW_JOB_DRAFT_ISSUANCE_PROTECTION_V2
+  const official = job.officialInvoice;
+
+  if (
+    official?.record_classification === "CENTRAL_ISSUED" &&
+    official?.source_type === "JOB_CARD" &&
+    official?.source_id === String(job.id) &&
+    official?.issued_at &&
+    official?.zatca_qr_payload &&
+    /^CW-INV-[0-9]{6,}$/.test(official?.invoice_number || "")
+  ) {
+    return (
+      <OfficialJobInvoice
+        invoice={official}
+        isTaxInvoice={false}
+      />
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl rounded-xl border border-slate-200 bg-white p-6 shadow-sm print:hidden">
+      <style>{`@media print {
+        body { display: none !important; }
+      }`}</style>
+
+      <div className="mb-5 rounded-lg border border-amber-300 bg-amber-50 p-4">
+        <h2 className="text-xl font-bold text-amber-900">
+          DRAFT - NOT ISSUED
+        </h2>
+
+        <p className="mt-2 text-sm text-amber-800">
+          No official invoice number or tax invoice number
+          has been allocated.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {[
+          ["Job Card Number", job.id],
+          ["Customer", job.owner],
+          ["Phone", job.phone],
+          ["Vehicle", [job.make, job.model].filter(Boolean).join(" ")],
+          ["Plate Number", job.plate],
+          ["Job Status", job.status],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-lg bg-slate-50 p-3">
+            <div className="text-xs font-semibold text-slate-500">
+              {label}
+            </div>
+            <div className="mt-1 font-semibold text-slate-900">
+              {value || "-"}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <p className="mt-5 text-sm text-slate-600">
+        The official invoice number and ZATCA QR will be
+        allocated only after successful invoice issuance.
+      </p>
+
+      {props.onPrint && (
+        <button
+          type="button"
+          disabled={job.status !== "Ready for Pickup"}
+          onClick={props.onPrint}
+          className="mt-5 rounded-lg bg-blue-700 px-5 py-3 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Confirm &amp; Issue Invoice
+        </button>
       )}
     </div>
   );

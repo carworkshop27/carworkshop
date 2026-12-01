@@ -1,209 +1,153 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
-import { ArrowLeft } from "lucide-react";
-import { useSearchParams } from "next/navigation";
-import TaxInvoice from "../../components/tax-invoices/TaxInvoice";
+import React, { useEffect, useState } from "react";
+import OfficialJobInvoice from "../../components/invoices/OfficialJobInvoice";
 import LoggedInUser from "../../components/common/LoggedInUser";
 
-function TaxInvoiceContent() {
-  const searchParams = useSearchParams();
+// CW_OFFICIAL_TAX_INVOICE_PAGE_V1
 
-  const [job, setJob] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  // WORKSHOP_TAX_INVOICE_IDENTITY_V1
+export default function TaxInvoicePage() {
+  const [invoice, setInvoice] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
 
-    async function loadCurrentUser() {
+    async function loadInvoice() {
       try {
-        const response = await fetch("/api/auth/me", {
-          cache: "no-store",
-          credentials: "same-origin",
-          signal: controller.signal,
-        });
+        const params = new URLSearchParams(
+          window.location.search
+        );
 
-        if (!response.ok) {
-          setCurrentUser(null);
-          return;
+        const jobId =
+          params.get("jobId") ||
+          localStorage.getItem("autofix_selected_job_id");
+
+        if (!jobId) {
+          throw new Error("No Job Card selected.");
         }
+
+        const response = await fetch(
+          `/api/jobs/invoice-protection?jobId=${encodeURIComponent(jobId)}`,
+          {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
 
         const result = await response.json();
 
-        if (!controller.signal.aborted) {
-          setCurrentUser(result.user || null);
+        if (!response.ok || !result.success) {
+          throw new Error(
+            result.error || "Unable to retrieve invoice."
+          );
         }
-      } catch (error) {
-        if (error.name !== "AbortError") {
-          console.error("Unable to load current user:", error);
-          setCurrentUser(null);
+
+        if (!result.issued || !result.invoice) {
+          throw new Error(
+            "Official invoice has not been issued. Please issue it from the Job Card screen."
+          );
+        }
+
+        const official = result.invoice;
+
+        if (
+          official.source_type !== "JOB_CARD" ||
+          official.source_id !== jobId ||
+          official.record_classification !== "CENTRAL_ISSUED" ||
+          !official.invoice_number ||
+          !official.issued_at ||
+          !official.zatca_qr_payload
+        ) {
+          throw new Error("Invalid official invoice record.");
+        }
+
+        if (!controller.signal.aborted) {
+          setInvoice(official);
+        }
+
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(
+            err.message || "Unable to load official invoice."
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
         }
       }
     }
 
-    loadCurrentUser();
+    async function loadUser() {
+      try {
+        const response = await fetch("/api/auth/me", {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+
+        if (!response.ok) return;
+
+        const result = await response.json();
+
+        if (!controller.signal.aborted) {
+          setCurrentUser(result.user || result.currentUser || null);
+        }
+      } catch {
+        // Invoice authorization is enforced by its own API.
+      }
+    }
+
+    loadInvoice();
+    loadUser();
 
     return () => controller.abort();
   }, []);
 
-  useEffect(() => {
-    const loadJob = () => {
-      try {
-        const jobsData = localStorage.getItem("autofix_offline_db");
-
-        if (!jobsData) {
-          setLoading(false);
-          return;
-        }
-
-        const jobs = JSON.parse(jobsData);
-
-        const jobId = searchParams.get("jobId");
-
-        if (jobId) {
-          const selectedJob = jobs.find((j) => j.id === jobId);
-
-          if (selectedJob) {
-            setJob(selectedJob);
-            setLoading(false);
-            return;
-          }
-        }
-
-        const selectedJobId = localStorage.getItem("autofix_selected_job_id");
-
-        if (selectedJobId) {
-          const selectedJob = jobs.find((j) => j.id === selectedJobId);
-
-          if (selectedJob) {
-            setJob(selectedJob);
-            setLoading(false);
-            return;
-          }
-        }
-
-        setLoading(false);
-      } catch (error) {
-        console.error("Failed to load tax invoice job:", error);
-        setJob(null);
-        setLoading(false);
-      }
-    };
-
-    const timer = setTimeout(loadJob, 0);
-
-    return () => clearTimeout(timer);
-  }, [searchParams]);
-
-  const getDamageInfo = (status) => {
-    const damageMap = {
-      scratch: {
-        label: "Scratch",
-        cost: 0,
-      },
-
-      large_dent: {
-        label: "Large Dent",
-        cost: 0,
-      },
-
-      replace: {
-        label: "Replace",
-        cost: 0,
-      },
-
-      light_damage: {
-        label: "Light Damage",
-        cost: 0,
-      },
-
-      medium_damage: {
-        label: "Medium Damage",
-        cost: 0,
-      },
-
-      large_damage: {
-        label: "Large Damage",
-        cost: 0,
-      },
-
-      polish: {
-        label: "Polish",
-        cost: 0,
-      },
-    };
-
-    return (
-      damageMap[status] || {
-        label: status || "N/A",
-        cost: 0,
-      }
-    );
-  };
-
-  if (loading) {
-    return (
-      <main className="min-h-screen bg-slate-100 p-6">
-        <div className="bg-white p-8 text-center rounded-xl">
-          Loading tax invoice...
-        </div>
-      </main>
-    );
-  }
-
-  if (!job) {
-    return (
-      <main className="min-h-screen bg-slate-100 p-6">
-        <div className="bg-white p-8 text-center rounded-xl">
-          <h2 className="text-xl font-bold text-slate-900">Job not found</h2>
-
-          <p className="text-sm text-slate-500 mt-2">
-            No job was found for this tax invoice.
-          </p>
-        </div>
-      </main>
-    );
-  }
-
   return (
-    <main className="min-h-screen bg-slate-100 p-6">
-      <div className="print:hidden mb-4 flex flex-wrap items-center justify-between gap-3">
+    <main className="min-h-screen bg-slate-100">
+
+      <div className="flex items-center justify-between gap-4 border-b bg-white p-4 print:hidden">
+
         <button
           type="button"
           onClick={() => window.history.back()}
-          className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:bg-slate-50"
+          className="rounded-lg bg-slate-800 px-5 py-2 text-white"
         >
-          <ArrowLeft className="h-4 w-4" />
-          Back to Job Cards
+          Back
         </button>
 
         <LoggedInUser currentUser={currentUser} />
+
       </div>
 
-      <TaxInvoice
-        job={job}
-        getDamageInfo={getDamageInfo}
-        onPrint={() => window.print()}
-      />
-    </main>
-  );
-}
+      {loading && (
+        <div className="p-10 text-center print:hidden">
+          Loading official invoice...
+        </div>
+      )}
 
-export default function TaxInvoicePage() {
-  return (
-    <Suspense
-      fallback={
-        <main className="min-h-screen bg-slate-100 p-6">
-          <div className="bg-white p-8 text-center rounded-xl">
-            Loading tax invoice...
-          </div>
-        </main>
-      }
-    >
-      <TaxInvoiceContent />
-    </Suspense>
+      {!loading && error && (
+        <div className="mx-auto mt-8 max-w-xl rounded-lg border border-red-300 bg-red-50 p-6 text-center text-red-800 print:hidden">
+          <h2 className="mb-2 text-lg font-bold">
+            Invoice Unavailable
+          </h2>
+          <p>{error}</p>
+        </div>
+      )}
+
+      {!loading && !error && invoice && (
+        <OfficialJobInvoice
+          invoice={invoice}
+          isTaxInvoice={true}
+        />
+      )}
+
+    </main>
   );
 }

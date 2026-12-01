@@ -21,6 +21,7 @@ import JobFinancialSummary from "../components/jobs/JobFinancialSummary";
 import JobCards from "../components/jobs/JobCards";
 import Sales from "../components/accounts/Sales";
 import StandaloneSalesInvoice from "../components/accounts/StandaloneSalesInvoice";
+import CentralInvoiceRegister from "../components/accounts/CentralInvoiceRegister";
 import PartnerWorkshopSalesInvoice from "../components/accounts/PartnerWorkshopSalesInvoice";
 import StandaloneSalesInvoiceRecords from "../components/accounts/StandaloneSalesInvoiceRecords";
 import PurchaseEntry from "../components/accounts/PurchaseEntry";
@@ -1457,12 +1458,25 @@ export default function Home() {
     };
   }, [activeScreen]);
 
+  // CW_AUTHENTICATED_CUSTOMER_LOADING_V1
   useEffect(() => {
+    setCustomers([]);
+
+    if (!authReady || !currentUser?.id) return;
+
+    let cancelled = false;
+    const controller = new AbortController();
+
     const loadCustomers = async () => {
       try {
-        const response = await fetch("/api/crm/customers");
+        const response = await fetch("/api/crm/customers", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
 
         const result = await response.json();
+
+        if (cancelled) return;
 
         if (!response.ok || !Array.isArray(result)) {
           console.error("Customer API Error:", result);
@@ -1471,12 +1485,19 @@ export default function Home() {
 
         setCustomers(result);
       } catch (error) {
-        console.error("Failed to load customers:", error);
+        if (!cancelled && error.name !== "AbortError") {
+          console.error("Failed to load customers:", error);
+        }
       }
     };
 
     loadCustomers();
-  }, []);
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [authReady, currentUser?.id, currentUser?.role]);
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -1909,7 +1930,16 @@ export default function Home() {
         );
       }
 
-      return true;
+      // CW_CENTRAL_JOB_INVOICE_FRONTEND_V1
+      if (
+        !result.invoice ||
+        !result.invoice.invoice_number ||
+        !result.invoice.zatca_qr_payload
+      ) {
+        throw new Error("Official invoice data is missing.");
+      }
+
+      return result.invoice;
     } catch (error) {
       console.error("Invoice protection:", error);
       alert(error.message || "Invoice generation blocked.");
@@ -1918,11 +1948,30 @@ export default function Home() {
   };
 
   const handleProtectedInvoicePrint = async () => {
-    if (!(await registerInvoiceProtection(invoiceJob))) {
-      return;
+    if (!invoiceJob?.officialInvoice) {
+      if (!window.confirm(
+        "Issue the official invoice? The confirmed invoice cannot be modified after issuance."
+      )) {
+        return;
+      }
     }
 
-    window.print();
+    const officialInvoice =
+      await registerInvoiceProtection(invoiceJob);
+
+    if (!officialInvoice) return;
+
+    setInvoiceJob({
+      ...invoiceJob,
+      officialInvoice,
+      invoice_no: officialInvoice.invoice_number,
+      invoiceGeneratedAt: officialInvoice.issued_at,
+    });
+
+    alert(
+      "Official invoice registered: " +
+      officialInvoice.invoice_number
+    );
   };
 
   const handleOpenInvoice = async (job, taxInvoice = false) => {
@@ -1971,7 +2020,57 @@ export default function Home() {
       window.location.href,
     );
 
-    setInvoiceJob(job);
+    // CW_JOB_INVOICE_AUTO_RETRIEVAL_V1
+    let officialInvoice = null;
+
+    try {
+      const response = await fetch(
+        `/api/jobs/invoice-protection?jobId=${encodeURIComponent(job.id)}`,
+        {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.error || "Unable to retrieve official invoice."
+        );
+      }
+
+      if (result.issued) {
+        if (
+          !result.invoice ||
+          !result.invoice.invoice_number ||
+          !result.invoice.zatca_qr_payload ||
+          result.invoice.source_id !== job.id ||
+          result.invoice.source_type !== "JOB_CARD"
+        ) {
+          throw new Error("Invalid official invoice record.");
+        }
+
+        officialInvoice = result.invoice;
+      }
+
+    } catch (error) {
+      console.error("Official invoice retrieval:", error);
+      alert(error.message || "Unable to open invoice.");
+      return;
+    }
+
+    setInvoiceJob({
+      ...job,
+      officialInvoice,
+      ...(officialInvoice
+        ? {
+            invoice_no: officialInvoice.invoice_number,
+            invoiceGeneratedAt: officialInvoice.issued_at,
+          }
+        : {}),
+    });
     setIsTaxInvoice(taxInvoice);
     setActiveScreen("invoice");
   };
@@ -3559,6 +3658,35 @@ export default function Home() {
         setActiveScreen={setActiveScreen}
       />
     ) : null;
+  }
+
+  // CW_CENTRAL_INVOICE_REGISTER_NAV_V1
+  if (activeScreen === "central-invoice-register") {
+    if (currentUser?.role !== "Super User") {
+      return renderWithUserIdentity(
+        <div className="p-8 text-center">
+          <p className="font-bold text-red-600">
+            Access restricted to Super Users.
+          </p>
+          <button
+            onClick={() => setActiveScreen("desktop")}
+            className="mt-4 rounded-lg bg-slate-800 px-5 py-2 text-white"
+          >
+            Desktop Home
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <OdooModuleLayout
+        currentUser={currentUser}
+        activeScreen="central-invoice-register"
+        setActiveScreen={handleSetActiveScreen}
+      >
+        <CentralInvoiceRegister />
+      </OdooModuleLayout>
+    );
   }
 
   if (activeScreen === "standalone-sales-invoice-records") {

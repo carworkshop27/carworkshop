@@ -4,17 +4,42 @@ import { ArrowLeft, FileText, Pencil, Trash2 } from "lucide-react";
 import QRCode from "react-qr-code";
 import { useEffect, useState } from "react";
 
-export default function QuotationRecords({ setActiveScreen, onOpenQuotation, currentUser }) {
+export default function QuotationRecords({
+  setActiveScreen,
+  onOpenQuotation,
+  currentUser,
+  registerInvoice = null,
+  onCloseRegisterInvoice = null,
+}) {
+  // CW_REGISTER_QUOTATION_REPRINT_V1
+  const registerReadOnly = Boolean(registerInvoice);
   // WORKSHOP_MANAGER_QUOTATION_PERMISSION_V1
-  const canDeleteQuotation = currentUser?.role === "Super User";
+  const canDeleteQuotation = !registerReadOnly && currentUser?.role === "Super User";
 
   const [quotations, setQuotations] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [quotationToGenerate, setQuotationToGenerate] = useState(null);
+  const [issuingQuotation, setIssuingQuotation] = useState(false);
   const [invoiceLayout, setInvoiceLayout] = useState("professional");
   const [generatedInvoices, setGeneratedInvoices] = useState({});
   const [generatedTaxInvoices, setGeneratedTaxInvoices] = useState({});
-  const [selectedTaxInvoice, setSelectedTaxInvoice] = useState(null);
+  const [selectedTaxInvoice, setSelectedTaxInvoiceState] = useState(
+    () => registerInvoice
+      ? {
+          ...registerInvoice,
+          printLayout: registerInvoice.printLayout || "professional",
+        }
+      : null
+  );
+
+  const setSelectedTaxInvoice = (value) => {
+    if (registerReadOnly) {
+      if (value === null) onCloseRegisterInvoice?.();
+      return;
+    }
+
+    setSelectedTaxInvoiceState(value);
+  };
   const [quotationToDelete, setQuotationToDelete] = useState(null);
   const [quotationSearch, setQuotationSearch] = useState("");
 
@@ -58,7 +83,19 @@ export default function QuotationRecords({ setActiveScreen, onOpenQuotation, cur
   };
 
   const handleGenerateInvoice = async () => {
-    if (!quotationToGenerate) return;
+    if (registerReadOnly) return;
+    if (!quotationToGenerate || issuingQuotation) return;
+
+    if (
+      generatedInvoices[quotationToGenerate.id] ||
+      generatedTaxInvoices[quotationToGenerate.id]
+    ) {
+      alert("This quotation already has an issued invoice.");
+      setQuotationToGenerate(null);
+      return;
+    }
+
+    setIssuingQuotation(true);
 
     try {
       const response = await fetch("/api/quotation-invoices/issue", {
@@ -83,6 +120,28 @@ export default function QuotationRecords({ setActiveScreen, onOpenQuotation, cur
         throw new Error("Incomplete invoice issuance response.");
       }
 
+      // CW_QUOTATION_CENTRAL_ISSUANCE_V1
+      const officialNumber = result.invoice.invoice_no;
+
+      if (
+        !/^CW-INV-[0-9]{6,}$/.test(officialNumber || "") ||
+        officialNumber !== result.taxInvoice.tax_invoice_no ||
+        !result.invoice.zatca_qr_payload ||
+        result.invoice.zatca_qr_payload !==
+          result.taxInvoice.zatca_qr_payload ||
+        !result.invoice.zatca_issued_at ||
+        result.invoice.zatca_issued_at !==
+          result.taxInvoice.zatca_issued_at ||
+        String(result.invoice.quotation_id) !==
+          String(quotationToGenerate.id) ||
+        String(result.taxInvoice.quotation_id) !==
+          String(quotationToGenerate.id)
+      ) {
+        throw new Error(
+          "Issuance response could not be confirmed. Reload records before retrying."
+        );
+      }
+
       setGeneratedInvoices((previous) => ({
         ...previous,
         [quotationToGenerate.id]: true,
@@ -101,12 +160,18 @@ export default function QuotationRecords({ setActiveScreen, onOpenQuotation, cur
     } catch (error) {
       console.error("Generate invoice error:", error);
       alert(error.message || "Failed to generate invoice.");
+    } finally {
+      setIssuingQuotation(false);
     }
   };
   useEffect(() => {
     let cancelled = false;
 
     const loadQuotations = async () => {
+      if (registerReadOnly) {
+        setIsLoading(false);
+        return;
+      }
       try {
         const [quotationsResponse, invoicesResponse, taxInvoicesResponse] =
           await Promise.all([
@@ -310,7 +375,7 @@ export default function QuotationRecords({ setActiveScreen, onOpenQuotation, cur
 
     const taxInvoiceNumber =
       selectedTaxInvoice.tax_invoice_no ||
-      `TAX-${selectedTaxInvoice.quotation_no || ""}`;
+      "UNASSIGNED";
 
     const issueDateValue = selectedTaxInvoice.zatca_qr_payload
       ? (
@@ -1502,11 +1567,16 @@ const amountInWords =
                         <div className="flex flex-col items-center gap-2">
                           <button
                             type="button"
+                            disabled={
+                              issuingQuotation ||
+                              Boolean(generatedInvoices[quotation.id]) ||
+                              Boolean(generatedTaxInvoices[quotation.id])
+                            }
                             onClick={() => setQuotationToGenerate(quotation)}
                             className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-xs font-black text-white shadow-sm transition hover:bg-amber-600"
                           >
                             <FileText className="h-3.5 w-3.5" />
-                            Generate Invoice
+                            {generatedInvoices[quotation.id] || generatedTaxInvoices[quotation.id] ? "Already Issued" : "Issue Invoice"}
                           </button>
 
                           <div className="flex w-full gap-2">
@@ -1520,7 +1590,7 @@ const amountInWords =
                               </button>
                             ) : (
                               <div className="flex-1 rounded-lg bg-slate-300 px-3 py-1.5 text-center text-[11px] font-black text-slate-600">
-                                Invoice Not Saved
+                                Not Issued
                               </div>
                             )}
 
@@ -1539,7 +1609,7 @@ const amountInWords =
                               </button>
                             ) : (
                               <div className="flex-1 rounded-lg bg-slate-300 px-3 py-1.5 text-center text-[11px] font-black text-slate-600">
-                                Tax-invoice Not Saved
+                                Not Issued
                               </div>
                             )}
                           </div>
@@ -1639,7 +1709,7 @@ const amountInWords =
             </div>
 
             <p className="mt-3 text-sm font-medium text-slate-600">
-              Do you want to generate the invoice and tax-invoice of quotation{" "}
+              Confirm final invoice issuance for quotation{" "}
               <span className="font-black text-slate-900">
                 {quotationToGenerate.quotation_no || "-"}
               </span>
@@ -1657,7 +1727,8 @@ const amountInWords =
 
               <button
                 type="button"
-                onClick={handleGenerateInvoice}
+                disabled={issuingQuotation}
+                 onClick={handleGenerateInvoice}
                 className="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-black text-white transition hover:bg-emerald-700"
               >
                 Yes

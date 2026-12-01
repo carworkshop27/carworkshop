@@ -9,10 +9,17 @@ export default function QuotationInvoice({
   setActiveScreen,
   backScreen = "quotation-records",
   backLabel = "Back to Quotation Records",
+  registerInvoice = null,
 }) {
-  const [savedInvoice, setSavedInvoice] = useState(null);
+  // CW_QUOTATION_NORMAL_REPRINT_V1
+  const [savedInvoice, setSavedInvoice] = useState(registerInvoice);
 
   useEffect(() => {
+    if (registerInvoice) {
+      setSavedInvoice(registerInvoice);
+      return;
+    }
+
     if (!quotation?.id) {
       setSavedInvoice(null);
       return;
@@ -53,7 +60,7 @@ export default function QuotationInvoice({
     return () => {
       cancelled = true;
     };
-  }, [quotation?.id]);
+  }, [quotation?.id, registerInvoice]);
 
   if (!quotation) {
     return (
@@ -68,6 +75,36 @@ export default function QuotationInvoice({
             Back to Quotation Records
           </button>
         </div>
+      </div>
+    );
+  }
+
+  if (!savedInvoice?.invoice_no || !savedInvoice?.zatca_qr_payload) {
+    return (
+      <div className="mx-auto max-w-3xl rounded-xl border bg-white p-6 print:hidden">
+        <style>{`@media print {
+          body { display: none !important; }
+        }`}</style>
+
+        <h2 className="text-xl font-bold">
+          Quotation - Invoice Not Issued
+        </h2>
+
+        <p className="mt-3">
+          Quotation Number: {quotation.quotation_no || "-"}
+        </p>
+
+        <p className="mt-2 text-slate-600">
+          An official invoice number is available only after issuance.
+        </p>
+
+        <button
+          type="button"
+          onClick={() => setActiveScreen(backScreen)}
+          className="mt-5 rounded-lg border px-4 py-2"
+        >
+          {backLabel}
+        </button>
       </div>
     );
   }
@@ -168,6 +205,13 @@ export default function QuotationInvoice({
   });
 
   const handlePrint = () => {
+    if (
+      !savedInvoice?.invoice_no ||
+      !savedInvoice?.zatca_qr_payload
+    ) {
+      alert("This quotation has not been officially issued.");
+      return;
+    }
     const originalTitle = document.title;
 
     const customerId = String(quotation.quotation_no || "Pending")
@@ -629,6 +673,7 @@ export default function QuotationInvoice({
 
         <button
           type="button"
+          disabled={!savedInvoice?.invoice_no || !savedInvoice?.zatca_qr_payload}
           onClick={handlePrint}
           className="flex items-center gap-2 rounded-xl bg-teal-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-teal-700"
         >

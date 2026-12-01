@@ -787,6 +787,16 @@ export default function Dashboard({
                           Sales Invoice Records
                         </button>
 
+                        {currentUser?.role === "Super User" && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveScreen("central-invoice-register")}
+                            className="w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-teal-400 hover:bg-slate-800 hover:text-white"
+                          >
+                            Central Invoice Register
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           onClick={() => setActiveScreen("purchase")}

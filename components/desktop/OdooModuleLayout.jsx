@@ -42,6 +42,7 @@ const groups = [
     items: [
       { label: "Quotations", screen: "quotation-records", icon: FileText },
       { label: "Sales", screen: "sales", icon: Receipt },
+      { label: "Central Invoice Register", screen: "central-invoice-register", icon: BookOpen },
       { label: "Purchases", screen: "purchase-records", icon: ShoppingCart },
       { label: "Expenses", screen: "expense-records", icon: Wallet },
       { label: "Customer Ledger", screen: "customer-ledger", icon: BookOpen },
@@ -85,7 +86,14 @@ export default function OdooModuleLayout({
           ),
         }))
         .filter((group) => group.items.length > 0)
-    : groups;
+    : groups.map((group) => ({
+        ...group,
+        items: group.items.filter(
+          (item) =>
+            item.screen !== "central-invoice-register" ||
+            currentUser?.role === "Super User"
+        ),
+      }));
 
   const [collapsed, setCollapsed] = useState(false);
   const [openGroups, setOpenGroups] = useState({

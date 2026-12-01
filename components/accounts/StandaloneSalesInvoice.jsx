@@ -55,7 +55,7 @@ export default function StandaloneSalesInvoice({
     discount: 0,
     ...(initialInvoice
       ? {
-          number: initialInvoice.invoice_no || "",
+          number: initialInvoice.status === "issued" ? initialInvoice.invoice_no || "" : "",
           date: initialInvoice.invoice_date || "",
           company: initialInvoice.company_name || "",
           companyArabic: initialInvoice.company_name_ar || "",
@@ -80,9 +80,9 @@ export default function StandaloneSalesInvoice({
   const [issuing, setIssuing] = useState(false);
   const [issueError, setIssueError] = useState("");
   const [savedInvoice, setSavedInvoice] = useState(initialInvoice);
-  const isHistorical = Boolean(savedInvoice && savedInvoice.vat_amount == null && !savedInvoice.issued_at);
+  const isHistorical = Boolean(savedInvoice && /^(PSI|WSI)-[0-9]+$/.test(savedInvoice.invoice_no || "") && savedInvoice.vat_amount == null && !savedInvoice.issued_at);
   const isIssued = savedInvoice?.status === "issued";
-  const locked = isIssued;
+  const locked = isIssued || isHistorical;
   const displayTotals = isIssued ? {
     subtotal: Number(savedInvoice.subtotal), discount: Number(savedInvoice.discount),
     taxable: Number(savedInvoice.taxable_amount), vat: Number(savedInvoice.vat_amount),
@@ -90,7 +90,12 @@ export default function StandaloneSalesInvoice({
   } : null;
 
   const handleIssueInvoice = async () => {
-    if (!savedInvoice?.id || isHistorical || isIssued || issuing) return;
+    if (!savedInvoice?.id || isHistorical || isIssued || issuing || saving) return;
+
+    if (hasUnsavedChanges) {
+      setIssueError("Save all draft changes before issuing the invoice.");
+      return;
+    }
     if (!window.confirm("Issue this VAT tax invoice? Once issued, it cannot be edited.")) return;
     setIssuing(true);
     setIssueError("");
@@ -101,10 +106,41 @@ export default function StandaloneSalesInvoice({
       });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.error || "Issuance failed.");
-      if (!result.invoice || result.invoice.status !== "issued" || !result.invoice.zatca_qr_payload) {
+      if (!result.invoice || result.invoice.status !== "issued" || !result.invoice.zatca_qr_payload || !/^CW-INV-[0-9]{6,}$/.test(result.invoice.invoice_no || "")) {
         throw new Error("Invoice issuance response is incomplete. Reload records before retrying.");
       }
+      // CW_CENTRAL_INVOICE_NUMBER_V1
       setSavedInvoice(result.invoice);
+      // CW_ISSUED_AUTHORITATIVE_VALUES_V1
+      const official = result.invoice;
+
+      setInvoice({
+        number: official.invoice_no || "",
+        date: official.invoice_date || "",
+        company: official.company_name || "",
+        companyArabic: official.company_name_ar || "",
+        companyPhone: official.company_phone || "",
+        companyAddress: official.company_address || "",
+        customer: official.customer_name || "",
+        customerArabic: official.customer_name_ar || "",
+        customerPhone: official.customer_phone || "",
+        customerAddress: official.customer_address || "",
+        customerVat: official.customer_vat || "",
+        vehicleMake: official.vehicle_make || "",
+        vehicleModel: official.vehicle_model || "",
+        plateNumber: official.plate_number || "",
+        chassisNumber: official.chassis_number || "",
+        mileage: official.mileage || "",
+        notes: official.notes || "",
+        discount: official.discount || 0,
+      });
+
+      setItems(
+        (official.items || []).map((item) => ({
+          ...item,
+          id: newItem().id,
+        }))
+      );
     } catch (error) { setIssueError(error.message || "Issuance failed."); }
     finally { setIssuing(false); }
   };
@@ -251,15 +287,20 @@ export default function StandaloneSalesInvoice({
     setCustomerMatches([]);
     setCustomerError("");
   };
-  const updateInvoice = (key, value) =>
+  // CW_ISSUED_INVOICE_READ_ONLY_V1
+  const updateInvoice = (key, value) => {
+    if (locked || issuing || saving) return;
     setInvoice((previous) => ({ ...previous, [key]: value }));
+  };
 
-  const updateItem = (id, key, value) =>
+  const updateItem = (id, key, value) => {
+    if (locked || issuing || saving) return;
     setItems((previous) =>
       previous.map((item) =>
         item.id === id ? { ...item, [key]: value } : item,
       ),
     );
+  };
 
   const totals = useMemo(() => {
     const subtotal = items.reduce(
@@ -280,8 +321,22 @@ export default function StandaloneSalesInvoice({
     return { subtotal, discount, taxable, vat, total: taxable + vat };
   }, [items, invoice.discount]);
 
+  // CW_DRAFT_UNSAVED_PROTECTION_V1
+  const currentDraftSignature = JSON.stringify({
+    invoice: { ...invoice, number: "" },
+    items,
+    template,
+  });
+
+  const [savedDraftSignature, setSavedDraftSignature] =
+    useState(() => initialInvoice ? currentDraftSignature : null);
+
+  const hasUnsavedChanges =
+    !savedInvoice?.id ||
+    savedDraftSignature !== currentDraftSignature;
+
   const handleSaveInvoice = async () => {
-    if (saving || locked || (savedInvoice && !initialInvoice)) return;
+    if (saving || issuing || locked) return;
 
     setSaveError("");
 
@@ -312,11 +367,11 @@ export default function StandaloneSalesInvoice({
 
     try {
       const response = await fetch("/api/standalone-sales-invoices", {
-        method: initialInvoice ? "PUT" : "POST",
+        method: savedInvoice?.id ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify({
-          ...(initialInvoice ? { id: initialInvoice.id } : {}),
+          ...(savedInvoice?.id ? { id: savedInvoice.id } : {}),
           template_type: template,
           invoice_date: invoice.date,
           company_name: invoice.company,
@@ -355,7 +410,9 @@ export default function StandaloneSalesInvoice({
       }
 
       setSavedInvoice(result.invoice);
-      updateInvoice("number", result.invoice.invoice_no);
+      setSavedDraftSignature(currentDraftSignature);
+      setIssueError("");
+      updateInvoice("number", result.invoice.status === "issued" ? result.invoice.invoice_no : "");
     } catch (error) {
       setSaveError(error.message || "Failed to save invoice.");
     } finally {
@@ -386,7 +443,27 @@ export default function StandaloneSalesInvoice({
   );
 
     // CW_A4_PAGE_GENERATOR_V1
+  // CW_ORIGINAL_INVOICE_PRINT_PROTECTION_V1
+  const canPrintOriginal = Boolean(
+    isIssued &&
+    savedInvoice?.invoice_no &&
+    savedInvoice?.issued_at &&
+    savedInvoice?.zatca_qr_payload &&
+    savedInvoice?.taxable_amount != null &&
+    savedInvoice?.vat_amount != null &&
+    savedInvoice?.total_amount != null &&
+    Number.isFinite(Number(savedInvoice.taxable_amount)) &&
+    Number.isFinite(Number(savedInvoice.vat_amount)) &&
+    Number.isFinite(Number(savedInvoice.total_amount)) &&
+    Math.round(Number(savedInvoice.taxable_amount) * 100) +
+      Math.round(Number(savedInvoice.vat_amount) * 100) ===
+      Math.round(Number(savedInvoice.total_amount) * 100)
+  );
+
   const prepareA4Print = () => {
+    if ((!canPrintOriginal && !isHistorical) || saving || issuing) {
+      return false;
+    }
     const source = document.getElementById("cw-original-invoice");
     const target = printPagesRef.current;
 
@@ -521,6 +598,17 @@ export default function StandaloneSalesInvoice({
         summarySection.remove();
       }
 
+      // CW_WORKSHOP_DYNAMIC_PAGINATION_V2
+      if (workshop) {
+        newPage.classList.add("cw-workshop-item-page");
+
+        newPage
+          .querySelector(":scope > section:has(textarea)")
+          ?.remove();
+
+        newPage.querySelector(":scope > footer")?.remove();
+      }
+
       target.appendChild(newPage);
       return newPage;
     };
@@ -613,12 +701,28 @@ let itemsOnCurrentPage = 0;
   currentTableBody.removeChild(row);
   itemsOnCurrentPage -= 1;
 
+  if (workshop && !currentTableBody.rows.length) {
+    currentTableBody.closest("section")?.remove();
+  }
+
+  if (workshop && itemsOnCurrentPage === 0) {
+    console.error("A4 pagination: Workshop item cannot fit.");
+    target.replaceChildren();
+    return false;
+  }
+
   currentPage = makePage();
   currentTableBody = createTable(tableData);
   currentTableBody.appendChild(row);
   itemsOnCurrentPage = 1;
 
-                    if (pageExceedsA4(currentPage)) {
+                    if (
+  workshop
+    ? currentTableBody.getBoundingClientRect().bottom -
+        currentPage.getBoundingClientRect().top >
+      pageHeight - safetySpace
+    : pageExceedsA4(currentPage)
+) {
             console.error("A4 pagination: an item exceeds page capacity.");
             target.replaceChildren();
             return false;
@@ -672,8 +776,15 @@ if (lastPage && totalsSection) {
 
     bottomGroup.appendChild(summary);
 
-    if (notes) bottomGroup.appendChild(notes);
-    if (footer) bottomGroup.appendChild(footer);
+    if (notes || notesSection) {
+      bottomGroup.appendChild(
+        notes || notesSection.cloneNode(true)
+      );
+    }
+
+    bottomGroup.appendChild(
+      footer || sourceFooter.cloneNode(true)
+    );
 
     lastPage.appendChild(bottomGroup);
 
@@ -711,7 +822,35 @@ target.appendChild(newPage);
         bottomGroup.getBoundingClientRect().bottom -
         newPage.getBoundingClientRect().top;
 
-      if (newGroupBottom > pageHeight - safetySpace) {
+      /* CW_WORKSHOP_A4_HEIGHT_DIAGNOSTICS_V1 */
+console.log(
+  "CW_A4_HEIGHT_DIAGNOSTICS",
+  JSON.stringify({
+    pageHeight,
+    safetySpace,
+    availableHeight: pageHeight - safetySpace,
+    newGroupBottom,
+    overflow: newGroupBottom - (pageHeight - safetySpace),
+    pageWidth: newPage.getBoundingClientRect().width,
+    pageDisplay: getComputedStyle(newPage).display,
+    sections: Array.from(newPage.children).map((element) => ({
+      tag: element.tagName,
+      className: element.className,
+      height: element.getBoundingClientRect().height,
+      marginTop: getComputedStyle(element).marginTop,
+      marginBottom: getComputedStyle(element).marginBottom
+    })),
+    bottomGroupSections: Array.from(bottomGroup.children).map((element) => ({
+      tag: element.tagName,
+      className: element.className,
+      height: element.getBoundingClientRect().height,
+      marginTop: getComputedStyle(element).marginTop,
+      marginBottom: getComputedStyle(element).marginBottom
+    }))
+  }, null, 2)
+);
+
+if (newGroupBottom > pageHeight - safetySpace) {
         console.error(
           "Workshop invoice bottom group exceeds A4 capacity."
         );
@@ -775,7 +914,7 @@ if (numberedPages.length > 1) {
         type={type}
         value={invoice[key]}
         onChange={(event) => updateInvoice(key, event.target.value)}
-        disabled={locked}
+        disabled={locked || issuing || saving}
         className={inputClass}
       />
     </label>
@@ -831,7 +970,7 @@ if (numberedPages.length > 1) {
                         onChange={(event) =>
                           updateItem(item.id, "description", event.target.value)
                         }
-                        disabled={locked}
+                        disabled={locked || issuing || saving}
                         className="w-full min-w-40 bg-transparent outline-none"
                         placeholder="Item or service"
                       />
@@ -846,7 +985,7 @@ if (numberedPages.length > 1) {
                           onChange={(event) =>
                             updateItem(item.id, key, event.target.value)
                           }
-                          disabled={locked}
+                          disabled={locked || issuing || saving}
                           className="w-full min-w-0 bg-transparent outline-none"
                         />
                       </td>
@@ -862,7 +1001,7 @@ if (numberedPages.length > 1) {
                             previous.filter((row) => row.id !== item.id),
                           )
                         }
-                        disabled={locked}
+                        disabled={locked || issuing || saving}
                         className="text-red-600 disabled:opacity-30"
                         aria-label="Remove item"
                       >
@@ -881,7 +1020,7 @@ if (numberedPages.length > 1) {
           onClick={() =>
             setItems((previous) => [...previous, newItem(category)])
           }
-          disabled={locked}
+          disabled={locked || issuing || saving}
           className="no-print mt-3 inline-flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-sm font-bold text-blue-700"
         >
           <Plus size={16} /> Add {category === "labor" ? "Labor" : "Item"}
@@ -993,6 +1132,35 @@ flex-direction: column;
 
 .cw-a4-print-pages .cw-a4-page > footer {
   flex-shrink: 0;
+}
+
+/* CW_WORKSHOP_ITEM_PAGE_MEASUREMENT_V2 */
+.cw-a4-print-pages .cw-a4-page.cw-workshop-item-page {
+  display: block !important;
+  width: 100% !important;
+}
+
+/* CW_WORKSHOP_FOOTER_MEASUREMENT_V1 */
+.cw-a4-print-pages .cw-a4-page.cw-workshop-footer-only {
+  display: block !important;
+  width: 100% !important;
+}
+
+/* CW_WORKSHOP_BOTTOM_SPACING_V1 */
+
+.cw-a4-print-pages
+.cw-workshop-locked-bottom > section:first-child {
+  margin-top: 12px !important;
+}
+
+.cw-a4-print-pages
+.cw-workshop-locked-bottom > section:has(textarea) {
+  margin-top: 12px !important;
+}
+
+.cw-a4-print-pages
+.cw-workshop-locked-bottom > footer {
+  margin-top: 16px !important;
 }
 
 /* Match the compact printed header spacing during measurement */
@@ -1587,7 +1755,7 @@ box-sizing: border-box !important;
         <button
           type="button"
           onClick={handleSaveInvoice}
-          disabled={saving || locked || (Boolean(savedInvoice) && !initialInvoice)}
+          disabled={saving || issuing || locked}
           className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-5 py-2 font-bold text-white disabled:opacity-50"
         >
           {saving
@@ -1595,11 +1763,11 @@ box-sizing: border-box !important;
             : initialInvoice
               ? "Save Changes"
               : savedInvoice
-                ? `Saved: ${savedInvoice.invoice_no}`
+                ? "Save Draft Changes"
                 : "Save to Database"}
         </button>
         {savedInvoice && !isHistorical && !isIssued && (
-          <button type="button" onClick={handleIssueInvoice} disabled={issuing}
+          <button type="button" onClick={handleIssueInvoice} disabled={issuing || saving || hasUnsavedChanges} title={hasUnsavedChanges ? "Save draft changes before issuance" : "Issue official invoice"}
             className="rounded-lg bg-amber-700 px-5 py-2 font-bold text-white disabled:opacity-50">
             {issuing ? "Issuing..." : "Issue Tax Invoice / إصدار فاتورة ضريبية"}
           </button>
@@ -1607,6 +1775,11 @@ box-sizing: border-box !important;
         <button
           type="button"
           onClick={() => {
+    if ((!canPrintOriginal && !isHistorical) || saving || issuing) {
+    alert("A complete issued invoice is required before printing.");
+    return;
+  }
+
   const success = prepareA4Print();
 
   if (!success) {
@@ -1637,13 +1810,13 @@ box-sizing: border-box !important;
     });
   });
 }}
-          className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-5 py-2 font-bold text-white"
+          disabled={(!canPrintOriginal && !isHistorical) || saving || issuing} className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-5 py-2 font-bold text-white disabled:opacity-50"
         >
-          <Printer size={17} /> Print / Save as PDF
+          <Printer size={17} /> {canPrintOriginal ? "Print Original / Save as PDF" : isHistorical ? "Print Historical Copy" : "Issue Before Printing"}
         </button>
       </div>
 
-      {issueError && <p className="no-print mx-auto mb-4 max-w-5xl rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">{issueError}</p>}
+      {/* CW_DRAFT_PRINT_PROTECTION_V1 */}{((!canPrintOriginal && !isHistorical) || saving || issuing) && <style>{`@media print { body { display: none !important; } }`}</style>}{issueError && <p className="no-print mx-auto mb-4 max-w-5xl rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">{issueError}</p>}
       {saveError && (
         <p className="no-print mx-auto mb-4 max-w-5xl rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">
           {saveError}
@@ -1652,7 +1825,7 @@ box-sizing: border-box !important;
 
       {savedInvoice && (
         <p className="no-print mx-auto mb-4 max-w-5xl rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">
-          Invoice saved successfully. Invoice No: {savedInvoice.invoice_no}
+          {isIssued || isHistorical ? `Invoice No: ${savedInvoice.invoice_no}` : "Draft saved successfully. Official number will be allocated upon issuance."}
         </p>
       )}
       <section className="no-print mx-auto mb-4 max-w-5xl rounded-xl border border-blue-200 bg-white p-4">
@@ -1725,7 +1898,7 @@ box-sizing: border-box !important;
           <div className="flex flex-wrap justify-between gap-5">
             <div className="min-w-64 flex-1 space-y-2">
               <input
-                className="w-full text-2xl font-black outline-none"
+ disabled={locked || issuing || saving}                className="w-full text-2xl font-black outline-none"
                 placeholder="Workshop / Company Name"
                 value={invoice.company}
                 onChange={(event) =>
@@ -1733,7 +1906,7 @@ box-sizing: border-box !important;
                 }
               />
               <input
-                dir="rtl"
+ disabled={locked || issuing || saving}                dir="rtl"
                 className="w-full text-right text-lg font-bold outline-none"
                 placeholder="اسم الشركة / الورشة"
                 value={invoice.companyArabic}
@@ -1750,7 +1923,7 @@ box-sizing: border-box !important;
                   className="shrink-0 text-slate-700"
                 />
                 <input
-                  className="min-w-0 flex-1 text-sm outline-none"
+ disabled={locked || issuing || saving}                  className="min-w-0 flex-1 text-sm outline-none"
                   placeholder="JEDDAH-SMART CITY ASFAN SHOP NO.2162 A.B"
                   value={invoice.companyAddress}
                   onChange={(event) =>
@@ -1766,7 +1939,7 @@ box-sizing: border-box !important;
                   className="shrink-0 text-slate-700"
                 />
                 <input
-                  className="min-w-0 flex-1 text-sm outline-none"
+ disabled={locked || issuing || saving}                  className="min-w-0 flex-1 text-sm outline-none"
                   placeholder="+966 506620654"
                   value={invoice.companyPhone}
                   onChange={(event) =>
@@ -1779,24 +1952,24 @@ box-sizing: border-box !important;
 
             <div className="min-w-56">
               <h1 className="text-right text-2xl font-black">
-                {isIssued ? "TAX INVOICE" : partnerWorkshop ? "PARTNER WORKSHOP SALES INVOICE" : workshop ? "WORKSHOP SALES INVOICE" : "SALES INVOICE"}
+                {!isIssued && !isHistorical ? "DRAFT - NOT ISSUED" : isIssued ? "TAX INVOICE" : partnerWorkshop ? "PARTNER WORKSHOP SALES INVOICE" : workshop ? "WORKSHOP SALES INVOICE" : "SALES INVOICE"}
               </h1>
               <p className="text-right text-lg font-bold" dir="rtl">
                 {isIssued ? "فاتورة ضريبية" : "فاتورة مبيعات"}
               </p>
               <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
-                <span>Invoice No.</span>
+                <span>{isIssued || isHistorical ? "Invoice No." : "Draft Status"}</span>
                 <input
                   className="w-full border-b outline-none"
                   placeholder="Number"
-                  value={invoice.number}
+                  readOnly value={isIssued || isHistorical ? savedInvoice?.invoice_no || "" : "NOT ISSUED"}
                   onChange={(event) =>
                     updateInvoice("number", event.target.value)
                   }
                 />
                 <span>Date</span>
                 <input
-                  type="date"
+ disabled={locked || issuing || saving}                  type="date"
                   className="w-full border-b outline-none"
                   value={invoice.date}
                   onChange={(event) =>
@@ -1836,7 +2009,7 @@ box-sizing: border-box !important;
                       event.target.value.replace(/[^0-9]/g, "").slice(0, 15)
                     )
                   }
-                  disabled={locked}
+                  disabled={locked || issuing || saving}
                   className={inputClass}
                 />
               </label>
@@ -1877,7 +2050,7 @@ box-sizing: border-box !important;
           <div className="flex items-center justify-between gap-3">
             <span>Additional Discount / خصم إضافي</span>
             <input
-              type="number"
+ disabled={locked || issuing || saving}              type="number"
               min="0"
               step="0.01"
               value={invoice.discount}
@@ -1906,7 +2079,7 @@ box-sizing: border-box !important;
             <textarea
               value={invoice.notes}
               onChange={(event) => updateInvoice("notes", event.target.value)}
-                disabled={locked}
+                disabled={locked || issuing || saving}
               rows={3}
               className="mt-2 w-full rounded-lg border p-3 text-sm font-normal"
               placeholder="Additional notes..."
@@ -1952,7 +2125,7 @@ box-sizing: border-box !important;
       />
 
       <p className="no-print mx-auto mt-4 max-w-5xl text-center text-xs text-amber-700">
-        Save the invoice to the database before printing the final copy.
+        {isIssued || isHistorical ? "Original invoice available for reprinting." : "Save as draft, then issue the invoice before printing the final copy."}
       </p>
     </div>
   );

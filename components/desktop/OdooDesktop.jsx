@@ -90,6 +90,13 @@ const applications = [
     screen: "sales",
   },
   {
+    name: "Central Invoice Register",
+    nameAr: "\u0633\u062C\u0644 \u0627\u0644\u0641\u0648\u0627\u062A\u064A\u0631",
+    icon: BookOpen,
+    color: "bg-teal-700",
+    screen: "central-invoice-register",
+  },
+  {
     name: "Purchases",
     nameAr: "المشتريات",
     icon: ShoppingCart,
@@ -137,7 +144,11 @@ export default function OdooDesktop({ setActiveScreen, onLogout, currentUser }) 
       ? applications.filter((app) =>
           managerApplications.has(app.screen)
         )
-      : applications;
+      : applications.filter(
+          (app) =>
+            app.screen !== "central-invoice-register" ||
+            currentUser?.role === "Super User"
+        );
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-100 via-white to-violet-50">
