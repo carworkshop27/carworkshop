@@ -2,7 +2,7 @@ import { enforceManagerApiAccess } from "../../../lib/managerApiGuard";
 import "server-only";
 
 import { supabaseAdmin } from "../../../lib/supabaseAdmin";
-import {
+import { requireWorkshopIntakeAccess, 
   requireWorkshopManagerAccess
 } from "../../../lib/workshopAuth";
 
@@ -20,7 +20,7 @@ export async function GET() {
   if (managerAccessDenied) return managerAccessDenied;
 
   try {
-    const auth = await requireWorkshopManagerAccess();
+    const auth = await requireWorkshopIntakeAccess();
 
     if (!auth.authorized) {
       return Response.json(
@@ -68,7 +68,7 @@ export async function POST(request) {
   if (managerAccessDenied) return managerAccessDenied;
 
   try {
-    const auth = await requireWorkshopManagerAccess();
+    const auth = await requireWorkshopIntakeAccess();
 
     if (!auth.authorized) {
       return Response.json(

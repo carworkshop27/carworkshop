@@ -514,11 +514,6 @@ export default function Dashboard({
       action: () => setActiveScreen("new-job-intake"),
     },
     {
-      label: "Job Cards",
-      icon: ClipboardList,
-      action: () => setActiveScreen("job-cards"),
-    },
-    {
       label: "Customers",
       icon: Users,
       action: () => setActiveScreen("customer-records"),
@@ -550,11 +545,6 @@ export default function Dashboard({
       action: () => setActiveScreen("new-job-intake"),
     },
     {
-      label: "Job Cards",
-      icon: ClipboardList,
-      action: () => setActiveScreen("job-cards"),
-    },
-    {
       label: "Accounts",
       icon: FileText,
       action: toggleAccounts,
@@ -575,16 +565,6 @@ export default function Dashboard({
       action: () => {
         scrollToSection("dashboard-top");
       },
-    },
-    {
-      label: "Inventory",
-      icon: Package,
-      action: () => setActiveScreen("inventory-list"),
-    },
-    {
-      label: "Parts Orders",
-      icon: ShoppingCart,
-      action: () => setActiveScreen("parts-orders"),
     },
     {
       label: "Reports",

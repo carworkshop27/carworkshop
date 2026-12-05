@@ -3,10 +3,12 @@
 import {
   ArrowLeft,
   ClipboardPlus,
-  ClipboardList
+  ClipboardList,
+  CarFront,
+  Archive
 } from "lucide-react";
 
-export default function IntakeModule({ setActiveScreen }) {
+export default function IntakeModule({ setActiveScreen, currentUser }) {
 
   const modules = [
     {
@@ -25,6 +27,23 @@ export default function IntakeModule({ setActiveScreen }) {
       icon: ClipboardList,
       screen: "workshop-intake-records"
     }
+,
+    {
+      title: "Vehicle Delivery",
+      titleAr: "تسليم المركبة",
+      description: "Confirm vehicle delivery and final payment details.",
+      descriptionAr: "تأكيد تسليم المركبة وتفاصيل الدفع النهائي",
+      icon: CarFront,
+      screen: "vehicle-delivery"
+    },
+    {
+      title: "Delivery Records",
+      titleAr: "سجلات تسليم المركبات",
+      description: "View and print previous Delivery Notes.",
+      descriptionAr: "عرض وطباعة سندات تسليم المركبات",
+      icon: Archive,
+      screen: "vehicle-delivery-records"
+    }
   ];
 
   return (
@@ -32,7 +51,7 @@ export default function IntakeModule({ setActiveScreen }) {
 
       <div className="mb-7 flex flex-wrap items-start gap-4">
 
-        <button
+        {currentUser?.role !== "Mechanic" && (<button
           type="button"
           onClick={() => setActiveScreen("desktop")}
           className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 font-bold shadow-sm hover:bg-slate-50"
@@ -44,7 +63,7 @@ export default function IntakeModule({ setActiveScreen }) {
               العودة إلى لوحة التحكم
             </div>
           </div>
-        </button>
+        </button>)}
 
         <div>
           <h1 className="text-3xl font-black text-slate-900">
@@ -56,7 +75,7 @@ export default function IntakeModule({ setActiveScreen }) {
           </h2>
 
           <p className="mt-2 text-base text-slate-500">
-            Manage vehicle reception and In-Take records.
+            Manage vehicle reception, delivery and workshop records.
           </p>
 
           <p lang="ar" className="text-xl font-bold text-slate-500">

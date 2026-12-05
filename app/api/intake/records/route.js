@@ -2,7 +2,7 @@ import { enforceManagerApiAccess } from "../../../../lib/managerApiGuard";
 import "server-only";
 
 import { supabaseAdmin } from "../../../../lib/supabaseAdmin";
-import { requireWorkshopManagerAccess, requireWorkshopAdmin } from "../../../../lib/workshopAuth";
+import { requireWorkshopIntakeAccess,  requireWorkshopManagerAccess, requireWorkshopAdmin } from "../../../../lib/workshopAuth";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +15,7 @@ export async function GET(request) {
   if (managerAccessDenied) return managerAccessDenied;
 
   try {
-    const auth = await requireWorkshopManagerAccess();
+    const auth = await requireWorkshopIntakeAccess();
 
     if (!auth.authorized) {
       return Response.json(
@@ -120,7 +120,7 @@ export async function PUT(request) {
 
   try {
 
-    const auth = await requireWorkshopManagerAccess();
+    const auth = await requireWorkshopIntakeAccess();
 
     if (!auth.authorized) {
       return mutationError(auth.error, auth.status);

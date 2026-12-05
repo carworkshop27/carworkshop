@@ -8,9 +8,11 @@ import {
   X,
   Eye,
   Paperclip,
+  Pencil,
+  LockKeyhole,
 } from "lucide-react";
 
-export default function PurchaseRecords({ setActiveScreen }) {
+export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
   const [purchases, setPurchases] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
@@ -155,6 +157,16 @@ export default function PurchaseRecords({ setActiveScreen }) {
               View and manage purchase records and supplier invoices.
             </p>
           </div>
+
+          {/* PURCHASE_NEW_BUTTON_V1 */}
+          <button
+            type="button"
+            onClick={() => setActiveScreen("purchase")}
+            className="ml-auto inline-flex shrink-0 items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700"
+          >
+            <span className="text-xl leading-none">+</span>
+            New Purchase
+          </button>
         </div>
 
         {/* Purchase Ledger */}
@@ -362,6 +374,10 @@ export default function PurchaseRecords({ setActiveScreen }) {
                     <th className="px-5 py-4 text-xs font-black uppercase tracking-wider text-slate-500">
                       Invoice
                     </th>
+
+                    <th className="px-5 py-4 text-center text-xs font-black uppercase tracking-wider text-slate-500">
+                      Action
+                    </th>
                   </tr>
                 </thead>
 
@@ -445,13 +461,35 @@ export default function PurchaseRecords({ setActiveScreen }) {
                           View Full
                         </button>
                       </td>
+
+                      {/* PURCHASE_EDIT_BUTTON_V1 */}
+                      <td className="px-5 py-4 text-center">
+                        {String(purchase.payment_status || "").trim().toLowerCase() === "unpaid" ? (
+                          <button
+                            type="button"
+                            onClick={() => onEditPurchase(purchase)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-black text-amber-700 transition hover:border-amber-300 hover:bg-amber-100"
+                          >
+                            <Pencil className="h-4 w-4" />
+                            Edit
+                          </button>
+                        ) : (
+                          <span
+                            title="Only unpaid purchases can be edited"
+                            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-400"
+                          >
+                            <LockKeyhole className="h-4 w-4" />
+                            Locked
+                          </span>
+                        )}
+                      </td>
                     </tr>
                   ))}
 
                   {filteredPurchases.length === 0 && (
                     <tr>
                       <td
-                        colSpan="10"
+                        colSpan="11"
                         className="px-5 py-12 text-center text-sm font-bold text-slate-500"
                       >
                         No purchase records found for{" "}
@@ -639,7 +677,28 @@ export default function PurchaseRecords({ setActiveScreen }) {
                 <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-5">
                   <div className="flex items-center justify-between py-2">
                     <span className="text-sm font-bold text-slate-600">
-                      Subtotal
+                      Subtotal (Before VAT)
+                    </span>
+                    <span className="text-sm font-black text-slate-900">
+                      {formatCurrency(
+                        Number(selectedPurchase.subtotal || 0) +
+                        Number(selectedPurchase.additional_discount || 0)
+                      )}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-slate-200 py-2">
+                    <span className="text-sm font-bold text-slate-600">
+                      Additional Discount
+                    </span>
+                    <span className="text-sm font-black text-slate-900">
+                      {formatCurrency(selectedPurchase.additional_discount)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-slate-200 py-2">
+                    <span className="text-sm font-bold text-slate-600">
+                      Subtotal After Discount
                     </span>
                     <span className="text-sm font-black text-slate-900">
                       {formatCurrency(selectedPurchase.subtotal)}

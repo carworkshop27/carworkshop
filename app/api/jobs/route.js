@@ -3,9 +3,8 @@ import "server-only";
 
 import { supabaseAdmin } from "../../../lib/supabaseAdmin";
 
-import {
-  requireWorkshopSuperUser, requireWorkshopManagerAccess,
-  requireWorkshopInvoiceIssuer as requireWorkshopJobsReadAccess
+import { requireWorkshopIntakeAccess, 
+  requireWorkshopSuperUser, requireWorkshopManagerAccess
 } from "../../../lib/workshopAuth";
 
 export const dynamic = "force-dynamic";
@@ -62,7 +61,7 @@ export async function GET() {
   if (managerAccessDenied) return managerAccessDenied;
 
   try {
-    const auth = await requireWorkshopJobsReadAccess();
+    const auth = await requireWorkshopIntakeAccess();
 
     if (!auth.authorized) {
       return reply(

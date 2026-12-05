@@ -4,6 +4,7 @@ import LoggedInUser from "../common/LoggedInUser";
 import { useState } from "react";
 import {
   House,
+  LogOut,
   LayoutDashboard,
   Wrench,
   ClipboardList,
@@ -26,15 +27,7 @@ const groups = [
       { label: "Dashboard", screen: "dashboard", icon: LayoutDashboard },
       { label: "In-Take", labelAr: "استقبال المركبات", screen: "workshop-intake", icon: ClipboardList },
       { label: "New Job / Intake", screen: "new-job-intake", icon: Wrench },
-      { label: "Job Cards", screen: "job-cards", icon: ClipboardList },
       { label: "Customers", screen: "customer-records", icon: Users },
-    ],
-  },
-  {
-    title: "INVENTORY",
-    items: [
-      { label: "Inventory", screen: "inventory-list", icon: Package },
-      { label: "Parts Orders", screen: "parts-orders", icon: ShoppingCart },
     ],
   },
   {
@@ -57,9 +50,11 @@ export default function OdooModuleLayout({
   activeScreen,
   setActiveScreen,
   currentUser,
+  onLogout,
   children,
 }) {
   const isManager = currentUser?.role === "Manager";
+  const isMechanic = currentUser?.role === "Mechanic";
 
   // WORKSHOP_INTAKE_MOBILE_NAV_V1
   const isIntakeScreen = [
@@ -77,7 +72,16 @@ export default function OdooModuleLayout({
     "expense-records",
   ]);
 
-  const visibleGroups = isManager
+  const visibleGroups = isMechanic
+    ? groups
+        .map((group) => ({
+          ...group,
+          items: group.items.filter(
+            (item) => item.screen === "workshop-intake"
+          ),
+        }))
+        .filter((group) => group.items.length > 0)
+    : isManager
     ? groups
         .map((group) => ({
           ...group,
@@ -133,12 +137,12 @@ export default function OdooModuleLayout({
 
           <button
             type="button"
-            onClick={() => setActiveScreen("desktop")}
+            onClick={() => isMechanic ? onLogout?.() : setActiveScreen("desktop")}
             className="mx-3 mt-4 flex items-center gap-3 rounded-xl bg-violet-600 px-3 py-3 font-bold text-white hover:bg-violet-700"
-            title="Desktop Home"
+            title={isMechanic ? "Logout" : "Desktop Home"}
           >
-            <House size={20} />
-            {!collapsed && <span>Desktop Home</span>}
+            {isMechanic ? <LogOut size={20} /> : <House size={20} />}
+            {!collapsed && <span>{isMechanic ? "Logout" : "Desktop Home"}</span>}
           </button>
 
           <nav className="mt-5 flex-1 space-y-3 overflow-y-auto px-3 pb-6">
@@ -205,11 +209,11 @@ export default function OdooModuleLayout({
 
             <button
               type="button"
-              onClick={() => setActiveScreen("desktop")}
+              onClick={() => isMechanic ? onLogout?.() : setActiveScreen("desktop")}
               className="flex min-h-11 items-center gap-2 rounded-lg bg-violet-600 px-3 py-2 text-sm font-bold text-white hover:bg-violet-700"
             >
               <House size={18} />
-              Desktop Home
+              {isMechanic ? "Logout" : "Desktop Home"}
             </button>
 
             <span className="text-sm font-black text-violet-700">
@@ -220,6 +224,18 @@ export default function OdooModuleLayout({
         )}
         <div className="print:hidden flex flex-wrap items-center justify-end border-b border-slate-200 bg-white px-4 py-2">
           <LoggedInUser currentUser={currentUser} />
+
+          {isMechanic && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="ml-3 flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700"
+              title="Log Off"
+            >
+              <LogOut size={18} />
+              Log Off
+            </button>
+          )}
         </div>
 
         {children}

@@ -3,26 +3,55 @@
 import { useState } from "react";
 import { ArrowLeft, Plus, Trash2, Upload, FileText, Save } from "lucide-react";
 
-export default function PurchaseEntry({ setActiveScreen }) {
+export default function PurchaseEntry({
+  setActiveScreen,
+  purchaseToEdit = null,
+  onCancel,
+  onSaved,
+}) {
+  // PURCHASE_EDIT_FORM_V1
+  const isEditing = Boolean(purchaseToEdit?.id);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const handleCancel = () => {
+    if (isEditing && onCancel) {
+      onCancel();
+    } else {
+      setActiveScreen("purchase-records");
+    }
+  };
   const today = new Date().toISOString().slice(0, 10);
 
-  const [purchaseDate, setPurchaseDate] = useState(today);
-  const [supplier, setSupplier] = useState("");
-  const [supplierInvoiceNo, setSupplierInvoiceNo] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState("Cash");
-  const [paymentStatus, setPaymentStatus] = useState("Paid");
-  const [vatRegistrationNumber, setVatRegistrationNumber] = useState("");
+  const [purchaseDate, setPurchaseDate] = useState(purchaseToEdit?.purchase_date || today);
+  const [supplier, setSupplier] = useState(purchaseToEdit?.supplier || "");
+  const [supplierInvoiceNo, setSupplierInvoiceNo] = useState(purchaseToEdit?.supplier_invoice_no || "");
+  const [paymentMethod, setPaymentMethod] = useState(purchaseToEdit?.payment_method || "Credit");
+  const [paymentStatus, setPaymentStatus] = useState(purchaseToEdit?.payment_status || "Unpaid");
+  const [vatRegistrationNumber, setVatRegistrationNumber] = useState(purchaseToEdit?.vat_registration_number || "");
   const [invoiceFile, setInvoiceFile] = useState(null);
 
-  const [items, setItems] = useState([
-    {
+  // PURCHASE_ADDITIONAL_DISCOUNT_V1
+  const [additionalDiscount, setAdditionalDiscount] = useState(String(purchaseToEdit?.additional_discount || 0));
+
+  const [items, setItems] = useState(() => {
+    if (purchaseToEdit?.purchase_items?.length) {
+      return purchaseToEdit.purchase_items.map((item, index) => ({
+        id: item.id || `item-${index + 1}`,
+        item: item.item_name || "",
+        quantity: Number(item.quantity),
+        unitPrice: Number(item.unit_price),
+        discount: Number(item.discount || 0),
+      }));
+    }
+
+    return [{
       id: "item-1",
       item: "",
       quantity: 1,
       unitPrice: "",
       discount: 0,
-    },
-  ]);
+    }];
+  });
 
   const addItem = () => {
     setItems((current) => [
@@ -47,35 +76,112 @@ export default function PurchaseEntry({ setActiveScreen }) {
     });
   };
 
+  // PURCHASE_TWO_WAY_VAT_V1
+  const VAT_RATE = 0.15;
+
+  const numberValue = (value) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(0, number) : 0;
+  };
+
+  const roundMoney = (value) =>
+    Math.round((value + Number.EPSILON) * 100) / 100;
+
+  const calculateItemAmounts = (item) => {
+    const quantity = numberValue(item.quantity);
+    const unitPrice = numberValue(item.unitPrice);
+    const discount = numberValue(item.discount);
+
+    if (item.calculationMode === "total") {
+      const total = roundMoney(numberValue(item.totalInput));
+      const net = roundMoney(total / (1 + VAT_RATE));
+      const vat = roundMoney(total - net);
+
+      return { net, vat, total };
+    }
+
+    const net = roundMoney(
+      Math.max(quantity * unitPrice - discount, 0)
+    );
+
+    const vat = roundMoney(net * VAT_RATE);
+    const total = roundMoney(net + vat);
+
+    return { net, vat, total };
+  };
+
   const updateItem = (id, field, value) => {
     setItems((current) =>
-      current.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              [field]: value,
-            }
-          : item,
-      ),
+      current.map((item) => {
+        if (item.id !== id) return item;
+
+        const updated = {
+          ...item,
+          [field]: value,
+        };
+
+        if (field === "totalInput") {
+          updated.calculationMode = "total";
+        }
+
+        if (field === "unitPrice") {
+          updated.calculationMode = "unit";
+        }
+
+        if (
+          updated.calculationMode === "total" &&
+          ["totalInput", "quantity", "discount"].includes(field)
+        ) {
+          const quantity = numberValue(updated.quantity);
+          const discount = numberValue(updated.discount);
+          const { net } = calculateItemAmounts(updated);
+
+          updated.unitPrice =
+            quantity > 0
+              ? Number(((net + discount) / quantity).toFixed(8))
+              : "";
+        }
+
+        return updated;
+      })
     );
   };
 
-  const calculateItemTotal = (item) => {
-    const quantity = Number(item.quantity) || 0;
-    const unitPrice = Number(item.unitPrice) || 0;
-    const discount = Number(item.discount) || 0;
+  // Preserve existing database convention:
+  // purchase_items.line_total excludes VAT.
+  const calculateItemTotal = (item) =>
+    calculateItemAmounts(item).net;
 
-    return Math.max(quantity * unitPrice - discount, 0);
-  };
-
-  const subtotal = items.reduce(
-    (sum, item) => sum + calculateItemTotal(item),
-    0,
+  // Combined item values excluding VAT,
+  // after individual item discounts.
+  const subtotal = roundMoney(
+    items.reduce(
+      (sum, item) => sum + calculateItemAmounts(item).net,
+      0
+    )
   );
 
-  const vat = subtotal * 0.15;
+  const appliedAdditionalDiscount = roundMoney(
+    Math.min(subtotal, numberValue(additionalDiscount))
+  );
 
-  const grandTotal = subtotal + vat;
+  const subtotalAfterDiscount = roundMoney(
+    subtotal - appliedAdditionalDiscount
+  );
+
+  const vat =
+    appliedAdditionalDiscount === 0
+      ? roundMoney(
+          items.reduce(
+            (sum, item) => sum + calculateItemAmounts(item).vat,
+            0
+          )
+        )
+      : roundMoney(subtotalAfterDiscount * VAT_RATE);
+
+  const grandTotal = roundMoney(
+    subtotalAfterDiscount + vat
+  );
 
   const handleUploadInvoice = (event) => {
     const file = event.target.files?.[0];
@@ -86,6 +192,17 @@ export default function PurchaseEntry({ setActiveScreen }) {
   };
 
   const handleSavePurchase = async () => {
+    if (isSaving) return;
+
+    if (isEditing && String(purchaseToEdit.payment_status).trim().toLowerCase() !== "unpaid") {
+      alert("Only unpaid purchases can be edited.");
+      return;
+    }
+
+    if (isEditing && paymentStatus === "Partial") {
+      alert("Partial payment is not supported during purchase editing.");
+      return;
+    }
     if (!supplier.trim()) {
       alert("Please enter the supplier / vendor name.");
       return;
@@ -96,11 +213,50 @@ export default function PurchaseEntry({ setActiveScreen }) {
       return;
     }
 
-    const purchaseNo = `PUR-${purchaseDate.replaceAll("-", "")}-${supplierInvoiceNo || "ENTRY"}`;
+    if (
+      items.some((item) =>
+        !Number.isFinite(Number(item.quantity)) ||
+        Number(item.quantity) <= 0 ||
+        item.unitPrice === "" ||
+        !Number.isFinite(Number(item.unitPrice)) ||
+        Number(item.unitPrice) < 0 ||
+        !Number.isFinite(Number(item.discount)) ||
+        Number(item.discount) < 0 ||
+        (
+          item.calculationMode === "total" &&
+          (
+            item.totalInput === "" ||
+            !Number.isFinite(Number(item.totalInput)) ||
+            Number(item.totalInput) < 0
+          )
+        ) ||
+        numberValue(item.discount) >
+          numberValue(item.quantity) *
+          numberValue(item.unitPrice) + 0.000001
+      )
+    ) {
+      alert("Please enter valid quantity, price and discount values.");
+      return;
+    }
+
+    if (
+      !Number.isFinite(Number(additionalDiscount)) ||
+      Number(additionalDiscount) < 0 ||
+      Number(additionalDiscount) > subtotal
+    ) {
+      alert("Additional discount must be between zero and subtotal.");
+      return;
+    }
+
+    const purchaseNo = purchaseToEdit?.purchase_no || `PUR-${purchaseDate.replaceAll("-", "")}-${supplierInvoiceNo || "ENTRY"}`;
 
     const formData = new FormData();
 
     formData.append("purchaseNo", purchaseNo);
+
+    if (isEditing) {
+      formData.append("purchaseId", purchaseToEdit.id);
+    }
     formData.append("purchaseDate", purchaseDate);
     formData.append("supplier", supplier);
     formData.append("supplierInvoiceNo", supplierInvoiceNo);
@@ -121,7 +277,15 @@ export default function PurchaseEntry({ setActiveScreen }) {
       ),
     );
 
-    formData.append("subtotal", String(subtotal));
+    formData.append(
+      "additionalDiscount",
+      String(appliedAdditionalDiscount)
+    );
+
+    formData.append(
+      "subtotal",
+      String(subtotalAfterDiscount)
+    );
     formData.append("vatAmount", String(vat));
     formData.append("grandTotal", String(grandTotal));
 
@@ -129,9 +293,10 @@ export default function PurchaseEntry({ setActiveScreen }) {
       formData.append("invoiceFile", invoiceFile);
     }
 
+    setIsSaving(true);
     try {
       const response = await fetch("/api/purchases", {
-        method: "POST",
+        method: isEditing ? "PUT" : "POST",
         body: formData,
       });
 
@@ -142,10 +307,20 @@ export default function PurchaseEntry({ setActiveScreen }) {
       }
 
       console.log("Purchase saved:", result);
-      alert("Purchase saved successfully.");
+      alert(isEditing
+        ? "Purchase updated successfully."
+        : "Purchase saved successfully.");
+
+      if (isEditing && onSaved) {
+        onSaved();
+      } else {
+        setActiveScreen("purchase-records");
+      }
     } catch (error) {
       console.error("Purchase save error:", error);
       alert(error.message || "Failed to save purchase.");
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -156,7 +331,7 @@ export default function PurchaseEntry({ setActiveScreen }) {
         <div className="mb-6 flex items-start gap-4">
           <button
             type="button"
-            onClick={() => setActiveScreen("accounts")}
+            onClick={handleCancel}
             className="
       inline-flex
       items-center
@@ -176,16 +351,18 @@ export default function PurchaseEntry({ setActiveScreen }) {
     "
           >
             <ArrowLeft className="h-4 w-4" />
-            Back to Accounts
+            Back to Purchase Records
           </button>
 
           <div>
             <h1 className="text-3xl font-black text-slate-900">
-              Purchase Entry
+              {isEditing ? "Edit Purchase" : "Purchase Entry"}
             </h1>
 
             <p className="mt-1 text-sm font-medium text-slate-500">
-              Record workshop purchases and supplier invoices.
+              {isEditing
+                ? `Editing ${purchaseToEdit.purchase_no}`
+                : "Record workshop purchases and supplier invoices."}
             </p>
           </div>
         </div>
@@ -361,7 +538,7 @@ export default function PurchaseEntry({ setActiveScreen }) {
               >
                 <option>Paid</option>
                 <option>Unpaid</option>
-                <option>Partial</option>
+                {!isEditing && <option>Partial</option>}
               </select>
             </div>
 
@@ -441,7 +618,7 @@ export default function PurchaseEntry({ setActiveScreen }) {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px]">
+            <table className="w-full min-w-[1050px]">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50">
                   <th className="px-5 py-4 text-left text-xs font-black uppercase tracking-wide text-slate-600">
@@ -462,6 +639,10 @@ export default function PurchaseEntry({ setActiveScreen }) {
 
                   <th className="px-5 py-4 text-left text-xs font-black uppercase tracking-wide text-slate-600">
                     Discount
+                  </th>
+
+                  <th className="px-5 py-4 text-right text-xs font-black uppercase tracking-wide text-slate-600">
+                    VAT 15%
                   </th>
 
                   <th className="px-5 py-4 text-right text-xs font-black uppercase tracking-wide text-slate-600">
@@ -534,7 +715,7 @@ export default function PurchaseEntry({ setActiveScreen }) {
                       <input
                         type="number"
                         min="0"
-                        step="0.01"
+                        step="any"
                         value={item.unitPrice}
                         onChange={(event) =>
                           updateItem(item.id, "unitPrice", event.target.value)
@@ -579,8 +760,39 @@ export default function PurchaseEntry({ setActiveScreen }) {
                       />
                     </td>
 
-                    <td className="px-5 py-4 text-right text-sm font-black text-slate-900">
-                      ⃁{calculateItemTotal(item).toFixed(2)}
+                    <td className="px-5 py-4 text-right text-sm font-bold text-slate-700">
+                      {calculateItemAmounts(item).vat.toFixed(2)}
+                    </td>
+
+                    <td className="px-5 py-4 text-right">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        aria-label="Total including VAT"
+                        value={
+                          item.calculationMode === "total"
+                            ? item.totalInput
+                            : calculateItemAmounts(item).total.toFixed(2)
+                        }
+                        onChange={(event) =>
+                          updateItem(
+                            item.id,
+                            "totalInput",
+                            event.target.value
+                          )
+                        }
+                        onBlur={() => {
+                          if (item.calculationMode === "total") {
+                            updateItem(
+                              item.id,
+                              "totalInput",
+                              calculateItemAmounts(item).total.toFixed(2)
+                            );
+                          }
+                        }}
+                        className="w-32 rounded-lg border border-slate-200 bg-blue-50 px-3 py-2.5 text-right text-sm font-black text-blue-700 outline-none focus:border-blue-500"
+                      />
                     </td>
 
                     <td className="px-5 py-4 text-center">
@@ -623,7 +835,9 @@ export default function PurchaseEntry({ setActiveScreen }) {
             </h2>
 
             <p className="mb-5 text-sm font-medium text-slate-500">
-              Upload the supplier invoice for this purchase.
+              {isEditing
+                ? "Existing supplier invoice will be preserved."
+                : "Upload the supplier invoice for this purchase."}
             </p>
 
             <label
@@ -650,7 +864,7 @@ export default function PurchaseEntry({ setActiveScreen }) {
               <Upload className="mb-3 h-7 w-7 text-blue-600" />
 
               <span className="text-sm font-bold text-slate-700">
-                {invoiceFile ? invoiceFile.name : "Upload Purchase Invoice"}
+                {invoiceFile?.name || purchaseToEdit?.invoice_file_name || "Upload Purchase Invoice"}
               </span>
 
               <span className="mt-1 text-xs font-medium text-slate-400">
@@ -661,6 +875,7 @@ export default function PurchaseEntry({ setActiveScreen }) {
                 type="file"
                 accept=".pdf,.jpg,.jpeg,.png"
                 onChange={handleUploadInvoice}
+                disabled={isEditing}
                 className="hidden"
               />
             </label>
@@ -675,11 +890,40 @@ export default function PurchaseEntry({ setActiveScreen }) {
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-semibold text-slate-500">
-                  Subtotal
+                  Subtotal (Before VAT)
                 </span>
 
                 <span className="text-sm font-bold text-slate-800">
                   ⃁{subtotal.toFixed(2)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold text-slate-500">
+                  Additional Discount
+                </span>
+
+                <input
+                  type="number"
+                  min="0"
+                  max={subtotal}
+                  step="0.01"
+                  value={additionalDiscount}
+                  onChange={(event) =>
+                    setAdditionalDiscount(event.target.value)
+                  }
+                  onFocus={(event) => event.target.select()}
+                  className="w-32 rounded-lg border border-slate-200 bg-white px-3 py-2 text-right text-sm font-bold text-slate-800 outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold text-slate-500">
+                  Subtotal After Discount
+                </span>
+
+                <span className="text-sm font-bold text-slate-800">
+                  SAR {subtotalAfterDiscount.toFixed(2)}
                 </span>
               </div>
 
@@ -716,7 +960,7 @@ export default function PurchaseEntry({ setActiveScreen }) {
         <div className="mt-6 flex flex-wrap justify-end gap-3">
           <button
             type="button"
-            onClick={() => setActiveScreen("accounts")}
+            onClick={handleCancel}
             className="
               inline-flex
               items-center
@@ -741,6 +985,7 @@ export default function PurchaseEntry({ setActiveScreen }) {
           <button
             type="button"
             onClick={handleSavePurchase}
+            disabled={isSaving}
             className="
               inline-flex
               items-center
@@ -758,7 +1003,11 @@ export default function PurchaseEntry({ setActiveScreen }) {
             "
           >
             <Save className="h-4 w-4" />
-            Save Purchase
+            {isSaving
+              ? "Saving..."
+              : isEditing
+                ? "Save Changes"
+                : "Save Purchase"}
           </button>
         </div>
       </main>

@@ -17,6 +17,7 @@ import NewJobIntake from "../components/intake/NewJobIntake";
 import WorkshopIntake from "../components/intake/WorkshopIntake";
 import IntakeModule from "../components/intake/IntakeModule";
 import IntakeRecords from "../components/intake/IntakeRecords";
+import VehicleDelivery from "../components/intake/VehicleDelivery";
 import JobFinancialSummary from "../components/jobs/JobFinancialSummary";
 import JobCards from "../components/jobs/JobCards";
 import Sales from "../components/accounts/Sales";
@@ -771,6 +772,17 @@ export default function Home() {
   const [viewMode, setViewMode] = useState("list");
   const [activeScreenRaw, setActiveScreenRaw] = useState("desktop");
 
+  // WORKSHOP_MECHANIC_INTAKE_ONLY_V1
+  const isMechanic = currentUser?.role === "Mechanic";
+
+  const mechanicAllowedScreens = new Set([
+    "workshop-intake",
+    "workshop-intake-new",
+    "workshop-intake-records",
+    "vehicle-delivery",
+    "vehicle-delivery-records",
+  ]);
+
   // WORKSHOP_MANAGER_NAVIGATION_V1
   const managerAllowedScreens = new Set([
     "desktop",
@@ -778,6 +790,8 @@ export default function Home() {
     "workshop-intake",
     "workshop-intake-records",
     "workshop-intake-new",
+    "vehicle-delivery",
+    "vehicle-delivery-records",
     "new-job-intake",
     "job-cards",
     "full-job-card",
@@ -792,6 +806,9 @@ export default function Home() {
   ]);
 
   const activeScreen =
+    isMechanic && !mechanicAllowedScreens.has(activeScreenRaw)
+      ? "workshop-intake"
+      :
     currentUser?.role === "Manager" &&
     !managerAllowedScreens.has(activeScreenRaw)
       ? "dashboard"
@@ -811,11 +828,18 @@ export default function Home() {
         return "dashboard";
       }
 
+      if (isMechanic && !mechanicAllowedScreens.has(next)) {
+        return "workshop-intake";
+      }
+
       return next;
     });
   };
   const [standaloneInvoiceToEdit, setStandaloneInvoiceToEdit] = useState(null);
   const [expenseToEdit, setExpenseToEdit] = useState(null);
+
+  // PURCHASE_EDIT_NAVIGATION_V1
+  const [purchaseToEdit, setPurchaseToEdit] = useState(null);
   const [quotationToEdit, setQuotationToEdit] = useState(null);
   const [detailedJobCard, setDetailedJobCard] = useState(null);
   const [printJobCard, setPrintJobCard] = useState(false);
@@ -1524,7 +1548,7 @@ export default function Home() {
 
       setCurrentUser(result.user);
       setLoginInput({ username: "", pin: "" });
-      setActiveScreen("desktop");
+      setActiveScreenRaw(result.user.role === "Mechanic" ? "workshop-intake" : "desktop");
     } catch (error) {
       alert(error.message || "Login failed.");
     }
@@ -2898,7 +2922,7 @@ export default function Home() {
     }
 
     return (
-      <OdooModuleLayout
+      <OdooModuleLayout onLogout={handleLogout}
         currentUser={currentUser}
         activeScreen={activeScreen}
         setActiveScreen={handleSetActiveScreen}
@@ -3514,12 +3538,44 @@ export default function Home() {
 
   if (activeScreen === "workshop-intake") {
     return (
-      <OdooModuleLayout
+      <OdooModuleLayout onLogout={handleLogout}
         currentUser={currentUser}
         activeScreen="workshop-intake"
         setActiveScreen={handleSetActiveScreen}
       >
-        <IntakeModule
+        <IntakeModule currentUser={currentUser}
+          setActiveScreen={handleSetActiveScreen}
+        />
+      </OdooModuleLayout>
+    );
+  }
+
+  // CW_VEHICLE_DELIVERY_SCREEN_V1
+
+  if (
+    activeScreen === "vehicle-delivery" ||
+    activeScreen === "vehicle-delivery-records"
+  ) {
+    if (!["Super User", "Manager", "Mechanic"].includes(currentUser?.role)) {
+      return (
+        <div className="p-8">
+          <p>Access denied.</p>
+          <button onClick={() => handleSetActiveScreen("desktop")}>
+            Back to Dashboard
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <OdooModuleLayout onLogout={handleLogout}
+        currentUser={currentUser}
+        activeScreen="workshop-intake"
+        setActiveScreen={handleSetActiveScreen}
+      >
+        <VehicleDelivery
+          key={activeScreen}
+          recordsMode={activeScreen === "vehicle-delivery-records"}
           setActiveScreen={handleSetActiveScreen}
         />
       </OdooModuleLayout>
@@ -3528,7 +3584,7 @@ export default function Home() {
 
   if (activeScreen === "workshop-intake-records") {
     return (
-      <OdooModuleLayout
+      <OdooModuleLayout onLogout={handleLogout}
         currentUser={currentUser}
         activeScreen="workshop-intake"
         setActiveScreen={handleSetActiveScreen}
@@ -3542,7 +3598,7 @@ export default function Home() {
 
   if (activeScreen === "workshop-intake-new") {
     return (
-      <OdooModuleLayout
+      <OdooModuleLayout onLogout={handleLogout}
         currentUser={currentUser}
         activeScreen="workshop-intake"
         setActiveScreen={handleSetActiveScreen}
@@ -3679,7 +3735,7 @@ export default function Home() {
     }
 
     return (
-      <OdooModuleLayout
+      <OdooModuleLayout onLogout={handleLogout}
         currentUser={currentUser}
         activeScreen="central-invoice-register"
         setActiveScreen={handleSetActiveScreen}
@@ -3733,7 +3789,33 @@ export default function Home() {
   }
 
   if (activeScreen === "purchase-records") {
-    return renderWithOdooSidebar(<PurchaseRecords setActiveScreen={setActiveScreen} />);
+    return renderWithOdooSidebar(
+      <PurchaseRecords
+        setActiveScreen={setActiveScreen}
+        onEditPurchase={(purchase) => {
+          setPurchaseToEdit(purchase);
+          setActiveScreen("purchase-edit");
+        }}
+      />
+    );
+  }
+
+  if (activeScreen === "purchase-edit") {
+    return renderWithUserIdentity(
+      <PurchaseEntry
+        key={purchaseToEdit?.id}
+        setActiveScreen={setActiveScreen}
+        purchaseToEdit={purchaseToEdit}
+        onCancel={() => {
+          setPurchaseToEdit(null);
+          setActiveScreen("purchase-records");
+        }}
+        onSaved={() => {
+          setPurchaseToEdit(null);
+          setActiveScreen("purchase-records");
+        }}
+      />
+    );
   }
 
   if (activeScreen === "expense") {
@@ -4040,7 +4122,7 @@ export default function Home() {
                         Manager (Workshop Operations)
                       </option>
                       <option value="Mechanic">
-                        Mechanic (3D Inspection & Workshop)
+                        Mechanic (In-Take Only)
                       </option>
                       <option value="Cashier">
                         Cashier (Intake & Billing)

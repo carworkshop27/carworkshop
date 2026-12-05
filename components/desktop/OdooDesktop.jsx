@@ -41,13 +41,6 @@ const applications = [
     screen: "new-job-intake",
   },
   {
-    name: "Job Cards",
-    nameAr: "بطاقات العمل",
-    icon: ClipboardList,
-    color: "bg-orange-500",
-    screen: "job-cards",
-  },
-  {
     name: "Customers",
     nameAr: "العملاء",
     icon: Users,
@@ -60,20 +53,6 @@ const applications = [
     icon: BookOpen,
     color: "bg-indigo-600",
     screen: "customer-ledger",
-  },
-  {
-    name: "Inventory",
-    nameAr: "المخزون",
-    icon: Package,
-    color: "bg-emerald-600",
-    screen: "inventory-list",
-  },
-  {
-    name: "Parts Orders",
-    nameAr: "طلبات قطع الغيار",
-    icon: ShoppingCart,
-    color: "bg-amber-600",
-    screen: "parts-orders",
   },
   {
     name: "Quotations",

@@ -68,6 +68,9 @@ export async function POST(request) {
     const vatRegistrationNumber = formData.get("vatRegistrationNumber");
     const itemsJson = formData.get("items");
     const subtotal = formData.get("subtotal");
+    const additionalDiscount = Number(
+      formData.get("additionalDiscount") || 0
+    );
     const vatAmount = formData.get("vatAmount");
     const grandTotal = formData.get("grandTotal");
 
@@ -79,6 +82,16 @@ export async function POST(request) {
           error: "Purchase number, purchase date, and supplier are required",
         },
         { status: 400 },
+      );
+    }
+
+    if (
+      !Number.isFinite(additionalDiscount) ||
+      additionalDiscount < 0
+    ) {
+      return Response.json(
+        { error: "Invalid additional discount" },
+        { status: 400 }
       );
     }
 
@@ -103,6 +116,93 @@ export async function POST(request) {
         { status: 400 },
       );
     }
+
+    const roundMoney = (value) =>
+      Math.round((value + Number.EPSILON) * 100) / 100;
+
+    const validItems = items.every((item) => {
+      const quantity = Number(item.quantity);
+      const unitPrice = Number(item.unitPrice);
+      const discount = Number(item.discount || 0);
+      const net = Number(item.total ?? item.lineTotal);
+
+      return (
+        Number.isFinite(quantity) &&
+        quantity > 0 &&
+        Number.isFinite(unitPrice) &&
+        unitPrice >= 0 &&
+        Number.isFinite(discount) &&
+        discount >= 0 &&
+        Number.isFinite(net) &&
+        net >= 0 &&
+        Math.abs(
+          roundMoney(
+            Math.max(quantity * unitPrice - discount, 0)
+          ) - net
+        ) < 0.011
+      );
+    });
+
+    if (!validItems) {
+      return Response.json(
+        { error: "Invalid purchase item amounts" },
+        { status: 400 }
+      );
+    }
+
+    const itemsSubtotal = roundMoney(
+      items.reduce(
+        (sum, item) =>
+          sum + Number(item.total ?? item.lineTotal),
+        0
+      )
+    );
+
+    const expectedSubtotal = roundMoney(
+      itemsSubtotal - additionalDiscount
+    );
+
+    const expectedVat =
+      additionalDiscount === 0
+        ? roundMoney(
+            items.reduce(
+              (sum, item) =>
+                sum +
+                roundMoney(
+                  Number(item.total ?? item.lineTotal) * 0.15
+                ),
+              0
+            )
+          )
+        : roundMoney(expectedSubtotal * 0.15);
+
+    const expectedGrandTotal = roundMoney(
+      expectedSubtotal + expectedVat
+    );
+
+    const sameMoney = (actual, expected) =>
+      Number.isFinite(Number(actual)) &&
+      Math.abs(Number(actual) - expected) < 0.005;
+
+    if (
+      additionalDiscount > itemsSubtotal ||
+      !sameMoney(subtotal, expectedSubtotal) ||
+      !(additionalDiscount === 0
+        ? Number.isFinite(Number(vatAmount)) &&
+          Math.abs(Number(vatAmount) - expectedVat) <=
+            items.length * 0.010001
+        : sameMoney(vatAmount, expectedVat)) ||
+      !sameMoney(
+        grandTotal,
+        roundMoney(expectedSubtotal + Number(vatAmount))
+      )
+    ) {
+      return Response.json(
+        { error: "Purchase totals do not reconcile" },
+        { status: 400 }
+      );
+    }
+
 
     /*
      * Upload supplier invoice to private Supabase Storage bucket.
@@ -171,10 +271,11 @@ export async function POST(request) {
         purchase_date: purchaseDate,
         supplier,
         supplier_invoice_no: supplierInvoiceNo || null,
-        payment_method: paymentMethod || "Cash",
-        payment_status: paymentStatus || "Paid",
+        payment_method: paymentMethod || "Credit",
+        payment_status: paymentStatus || "Unpaid",
         vat_registration_number: vatRegistrationNumber || null,
         subtotal: Number(subtotal) || 0,
+        additional_discount: additionalDiscount,
         vat_amount: Number(vatAmount) || 0,
         grand_total: Number(grandTotal) || 0,
         invoice_file_name: invoiceFile?.name || null,
@@ -260,6 +361,192 @@ export async function POST(request) {
         details: error.message,
       },
       { status: 500 },
+    );
+  }
+}
+
+// PURCHASE_EDIT_API_V1
+
+export async function PUT(request) {
+  try {
+    const denied = await enforceManagerApiAccess(
+      "/api/purchases",
+      "PUT"
+    );
+
+    if (denied) return denied;
+
+    const formData = await request.formData();
+
+    const read = (name) =>
+      String(formData.get(name) ?? "").trim();
+
+    const purchaseId = read("purchaseId");
+
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(purchaseId)) {
+      return Response.json(
+        { error: "Invalid purchase ID." },
+        { status: 400 }
+      );
+    }
+
+    const supplier = read("supplier");
+    const purchaseDate = read("purchaseDate");
+    const paymentMethod = read("paymentMethod");
+    const paymentStatus = read("paymentStatus");
+
+    if (!supplier || !purchaseDate || !paymentMethod) {
+      return Response.json(
+        { error: "Required purchase information is missing." },
+        { status: 400 }
+      );
+    }
+
+    if (!["Unpaid", "Paid"].includes(paymentStatus)) {
+      return Response.json(
+        { error: "Invalid payment status." },
+        { status: 400 }
+      );
+    }
+
+    let rawItems;
+
+    try {
+      rawItems = JSON.parse(read("items"));
+    } catch {
+      return Response.json(
+        { error: "Invalid purchase items." },
+        { status: 400 }
+      );
+    }
+
+    if (!Array.isArray(rawItems) || rawItems.length === 0) {
+      return Response.json(
+        { error: "At least one purchase item is required." },
+        { status: 400 }
+      );
+    }
+
+    const items = rawItems.map((item) => ({
+      item_name: String(item.item || "").trim(),
+      quantity: Number(item.quantity),
+      unit_price: Number(item.unitPrice),
+      discount: Number(item.discount || 0),
+      line_total: Number(item.total),
+    }));
+
+    const invalidItem = items.some((item) =>
+      !item.item_name ||
+      !Number.isFinite(item.quantity) ||
+      item.quantity <= 0 ||
+      !Number.isFinite(item.unit_price) ||
+      item.unit_price < 0 ||
+      !Number.isFinite(item.discount) ||
+      item.discount < 0 ||
+      !Number.isFinite(item.line_total) ||
+      item.line_total < 0
+    );
+
+    if (invalidItem) {
+      return Response.json(
+        { error: "Invalid purchase item amounts." },
+        { status: 400 }
+      );
+    }
+
+    const header = {
+      purchase_date: purchaseDate,
+      supplier,
+      supplier_invoice_no: read("supplierInvoiceNo") || null,
+      payment_method: paymentMethod,
+      payment_status: paymentStatus,
+      vat_registration_number:
+        read("vatRegistrationNumber") || null,
+      subtotal: Number(read("subtotal")),
+      additional_discount:
+        Number(read("additionalDiscount") || 0),
+      vat_amount: Number(read("vatAmount")),
+      grand_total: Number(read("grandTotal")),
+    };
+
+    const amounts = [
+      header.subtotal,
+      header.additional_discount,
+      header.vat_amount,
+      header.grand_total,
+    ];
+
+    if (amounts.some((value) =>
+      !Number.isFinite(value) || value < 0
+    )) {
+      return Response.json(
+        { error: "Invalid purchase summary amounts." },
+        { status: 400 }
+      );
+    }
+
+    const invoiceFile = formData.get("invoiceFile");
+
+    if (invoiceFile && invoiceFile.size > 0) {
+      return Response.json(
+        { error: "Invoice replacement is not supported during editing." },
+        { status: 400 }
+      );
+    }
+
+    const { data, error } = await supabaseServer.rpc(
+      "update_unpaid_purchase",
+      {
+        p_purchase_id: purchaseId,
+        p_header: header,
+        p_items: items,
+      }
+    );
+
+    if (error) {
+      console.error("Purchase update error:", error);
+
+      const message = error.message || "Purchase update failed.";
+
+      if (message.includes("Only unpaid purchases")) {
+        return Response.json(
+          { error: message },
+          { status: 409 }
+        );
+      }
+
+      if (message.includes("Purchase not found")) {
+        return Response.json(
+          { error: message },
+          { status: 404 }
+        );
+      }
+
+      if (error.code === "P0001") {
+        return Response.json(
+          { error: message },
+          { status: 400 }
+        );
+      }
+
+      return Response.json(
+        { error: "Purchase update failed. No changes were saved." },
+        { status: 500 }
+      );
+    }
+
+    return Response.json({
+      success: true,
+      id: data,
+      message: "Purchase updated successfully.",
+    });
+
+  } catch (error) {
+    console.error("Purchase PUT error:", error);
+
+    return Response.json(
+      { error: "Failed to update purchase." },
+      { status: 500 }
     );
   }
 }
