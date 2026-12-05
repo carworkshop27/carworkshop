@@ -34,9 +34,9 @@ export default function PartsOrders({
           TOP HEADER
       ========================================================= */}
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-[1500px] flex-col items-start gap-3 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           {/* LEFT SIDE */}
-          <div className="flex items-center gap-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-4">
             <button
               type="button"
               onClick={() => setActiveScreen("desktop")}
@@ -93,7 +93,7 @@ export default function PartsOrders({
       {/* =========================================================
           MAIN CONTENT
       ========================================================= */}
-      <main className="mx-auto max-w-[1500px] px-4 py-6 sm:px-6 lg:px-8">
+      <main className="mx-auto min-w-0 max-w-[1500px] px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
         <SparePartsInventory
           currentUser={currentUser}
           inventory={inventory}

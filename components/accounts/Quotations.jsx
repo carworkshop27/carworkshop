@@ -1057,7 +1057,7 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
         }
       }
     `}</style>
-      <main className="px-6 py-8 lg:px-8">
+      <main className="min-w-0 px-3 py-4 sm:px-6 sm:py-8 lg:px-8">
         {/* Header */}
         <div className="mb-6 flex items-center gap-4">
           <button
@@ -1216,7 +1216,7 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
         </section>
         {/* BOX 2 — QUOTATION ITEMS */}
         <section className="mb-6 rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+          <div className="flex flex-col items-stretch gap-3 border-b border-slate-200 px-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div>
               <h2 className="text-lg font-black text-slate-900">
                 Quotation Items
@@ -1472,7 +1472,7 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
             </div>
           </div>
         </section>
-        <div className="flex justify-end gap-3 pb-8">
+        <div className="flex flex-col gap-3 pb-8 sm:flex-row sm:justify-end">
           <button
             type="button"
             onClick={handlePrintQuotation}

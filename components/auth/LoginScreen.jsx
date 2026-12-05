@@ -6,7 +6,7 @@ export default function LoginScreen({ loginInput, setLoginInput, onSubmit }) {
     <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
       <div className="bg-white rounded-3xl shadow-2xl w-full max-w-xl overflow-hidden border border-slate-700">
         {/* GARAGE ALTALAA FAKHIR LOGO */}
-        <div className="bg-white flex items-center justify-center h-[270px] border-b border-slate-300">
+        <div className="bg-white flex items-center justify-center h-[180px] sm:h-[270px] border-b border-slate-300">
           <img
             src="/images/garage-logo.png"
             alt="Garage Altalaa Fakhir"
@@ -15,7 +15,7 @@ export default function LoginScreen({ loginInput, setLoginInput, onSubmit }) {
         </div>
 
         {/* LOGIN FORM */}
-        <form onSubmit={onSubmit} className="px-8 py-7 space-y-5">
+        <form onSubmit={onSubmit} className="px-4 py-5 sm:px-8 sm:py-7 space-y-5">
           {/* Username */}
           <div>
             <label className="block text-base font-black text-slate-700 mb-2">

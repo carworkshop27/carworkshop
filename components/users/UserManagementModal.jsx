@@ -19,8 +19,8 @@ export default function UserManagementModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-300">
-        <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto border border-slate-300">
+        <div className="bg-slate-900 text-white px-3 py-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center space-x-2">
             <Users className="w-5 h-5 text-purple-400" />
             <h3 className="font-extrabold text-lg">
@@ -146,7 +146,7 @@ export default function UserManagementModal({
               Existing System Users ({registeredUsers.length})
             </h4>
 
-            <div className="border border-slate-200 rounded-lg overflow-hidden">
+            <div className="border border-slate-200 rounded-lg overflow-x-auto">
               <table className="w-full text-left text-xs text-slate-700">
                 <thead className="bg-slate-100 text-slate-900 uppercase font-black text-[10px]">
                   <tr>

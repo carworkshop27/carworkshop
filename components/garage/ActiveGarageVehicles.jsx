@@ -28,7 +28,7 @@ export default function ActiveGarageVehicles({
 }) {
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden mb-8">
-      <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+      <div className="px-3 sm:px-6 py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
         <h3 className="font-bold text-slate-900 text-lg">
           Active Garage Vehicles{" "}
           {searchTerm && (

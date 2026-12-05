@@ -1130,7 +1130,7 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800">
-      <main className="mx-auto max-w-[1600px] p-4 lg:p-8">
+      <main className="mx-auto min-w-0 max-w-[1600px] p-3 sm:p-4 lg:p-8">
 
         {/* PAGE HEADER */}
 

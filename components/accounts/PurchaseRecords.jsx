@@ -118,9 +118,9 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800">
-      <main className="px-6 lg:px-8 py-8">
+      <main className="min-w-0 px-3 py-4 sm:px-6 sm:py-8 lg:px-8">
         {/* Page Header */}
-        <div className="mb-6 flex items-start gap-4">
+        <div className="mb-6 flex flex-wrap items-start gap-3 sm:flex-nowrap sm:gap-4">
           <button
             type="button"
             onClick={() => setActiveScreen("desktop")}
@@ -162,7 +162,7 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
           <button
             type="button"
             onClick={() => setActiveScreen("purchase")}
-            className="ml-auto inline-flex shrink-0 items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700"
+            className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl sm:ml-auto sm:w-auto bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700"
           >
             <span className="text-xl leading-none">+</span>
             New Purchase
@@ -608,7 +608,7 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
                   Purchase Items
                 </h3>
 
-                <div className="mt-3 overflow-hidden rounded-xl border border-slate-200">
+                <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200">
                   <table className="w-full text-left">
                     <thead className="bg-slate-50">
                       <tr className="border-b border-slate-200">

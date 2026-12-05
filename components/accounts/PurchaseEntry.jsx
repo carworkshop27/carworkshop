@@ -326,7 +326,7 @@ export default function PurchaseEntry({
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800">
-      <main className="px-6 lg:px-8 py-8">
+      <main className="min-w-0 px-3 py-4 sm:px-6 sm:py-8 lg:px-8">
         {/* Header */}
         <div className="mb-6 flex items-start gap-4">
           <button
@@ -582,7 +582,7 @@ export default function PurchaseEntry({
 
         {/* Purchase Items */}
         <div className="mb-6 rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-200 px-6 py-5">
+          <div className="flex flex-col items-stretch gap-3 border-b border-slate-200 px-3 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-5">
             <div>
               <h2 className="text-lg font-black text-slate-900">
                 Purchase Items

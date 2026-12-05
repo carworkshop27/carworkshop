@@ -183,3 +183,95 @@ body {
     page-break-after: avoid !important;
   }
 }
+
+
+/* =========================================================
+   CW_MOBILE_FOUNDATION_V1
+   Mobile and tablet interface foundation
+   ========================================================= */
+
+@media screen and (max-width: 767px) {
+
+  html,
+  body {
+    width: 100%;
+    min-width: 0;
+  }
+
+  main {
+    min-width: 0;
+  }
+
+  fieldset {
+    min-width: 0;
+  }
+
+  .overflow-x-auto {
+    min-width: 0;
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  .cw-mobile-workspace {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  input[type="file"] {
+    max-width: 100%;
+  }
+
+  input[type="date"],
+  input[type="datetime-local"] {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .cw-mobile-workspace > div {
+    min-width: 0;
+  }
+
+}
+
+
+/* CW_MOBILE_INVOICE_PREVIEW_V1 */
+@media screen and (max-width: 767px) {
+  .quotation-invoice-screen {
+    min-width: 0;
+    max-width: 100%;
+    padding: 12px;
+    overflow-x: auto;
+  }
+
+  .quotation-invoice-actions {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .quotation-invoice-screen .min-h-\[1123px\] {
+    min-width: 794px;
+  }
+
+  .invoice-paper {
+    min-width: 0;
+    padding: 12px !important;
+  }
+
+  .invoice-paper .min-w-56,
+  .invoice-paper .min-w-64 {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .invoice-paper .cw-invoice-items-table {
+    min-width: 650px;
+  }
+}

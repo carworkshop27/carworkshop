@@ -272,7 +272,7 @@ export default function VehicleDelivery({
         }
       `}</style>
 
-      <div className="cw-delivery-no-print mb-6 flex flex-wrap items-center justify-between gap-4">
+      <div className="cw-delivery-no-print mb-6 flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
         <button
           onClick={() => setActiveScreen("workshop-intake")}
           className="flex items-center gap-2 rounded-xl border bg-white px-4 py-3 font-bold"

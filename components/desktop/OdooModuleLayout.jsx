@@ -18,6 +18,8 @@ import {
   CalendarDays,
   PanelLeftClose,
   PanelLeftOpen,
+  Menu,
+  X,
 } from "lucide-react";
 
 const groups = [
@@ -100,6 +102,14 @@ export default function OdooModuleLayout({
       }));
 
   const [collapsed, setCollapsed] = useState(false);
+
+  // CW_MOBILE_NAVIGATION_V2
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const navigateFromMenu = (screen) => {
+    setMobileMenuOpen(false);
+    setActiveScreen(screen);
+  };
   const [openGroups, setOpenGroups] = useState({
     WORKSHOP: true,
     INVENTORY: true,
@@ -107,13 +117,30 @@ export default function OdooModuleLayout({
   });
 
   return (
-    <div className="flex min-h-screen bg-slate-100">
+    <div className="flex min-h-screen min-w-0 bg-slate-100">
+
+      {mobileMenuOpen && (
+        <button
+          type="button"
+          aria-label="Close navigation"
+          onClick={() => setMobileMenuOpen(false)}
+          className="fixed inset-0 z-[70] bg-black/50 md:hidden print:hidden"
+        />
+      )}
       <aside
-        className={`${isIntakeScreen ? "hidden md:block" : ""} shrink-0 border-r border-slate-200 bg-white transition-all duration-200 ${
-          collapsed ? "w-20" : "w-64"
+        className={`${mobileMenuOpen ? "fixed inset-y-0 left-0 z-[80] block" : "hidden"} md:static md:z-auto md:block print:hidden shrink-0 border-r border-slate-200 bg-white transition-all duration-200 ${
+          collapsed ? "w-64 max-w-[85vw] md:w-20" : "w-64 max-w-[85vw]"
         }`}
       >
-        <div className="sticky top-0 flex h-screen flex-col">
+        <div className="sticky top-0 flex h-dvh flex-col">
+          <button
+            type="button"
+            aria-label="Close navigation menu"
+            onClick={() => setMobileMenuOpen(false)}
+            className="ml-auto m-2 rounded-lg p-3 text-slate-700 md:hidden"
+          >
+            <X size={22} />
+          </button>
           <div className="flex items-center justify-between border-b border-slate-200 p-4">
             {!collapsed && (
               <span className="font-black text-violet-700">
@@ -124,7 +151,7 @@ export default function OdooModuleLayout({
             <button
               type="button"
               onClick={() => setCollapsed(!collapsed)}
-              className="rounded-lg p-2 hover:bg-slate-100"
+              className="hidden rounded-lg p-2 hover:bg-slate-100 md:block"
               title="Toggle Sidebar"
             >
               {collapsed ? (
@@ -137,7 +164,7 @@ export default function OdooModuleLayout({
 
           <button
             type="button"
-            onClick={() => isMechanic ? onLogout?.() : setActiveScreen("desktop")}
+            onClick={() => isMechanic ? onLogout?.() : navigateFromMenu("desktop")}
             className="mx-3 mt-4 flex items-center gap-3 rounded-xl bg-violet-600 px-3 py-3 font-bold text-white hover:bg-violet-700"
             title={isMechanic ? "Logout" : "Desktop Home"}
           >
@@ -174,7 +201,7 @@ export default function OdooModuleLayout({
                       <button
                         key={item.screen}
                         type="button"
-                        onClick={() => setActiveScreen(item.screen)}
+                        onClick={() => navigateFromMenu(item.screen)}
                         title={item.label}
                         className={`mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ${
                           activeScreen === item.screen
@@ -202,21 +229,34 @@ export default function OdooModuleLayout({
         </div>
       </aside>
 
-      <div className="min-w-0 flex-1">
+      <div className="cw-mobile-workspace min-w-0 flex-1">
 
-        {isIntakeScreen && (
+        {(
           <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 print:hidden md:hidden">
 
             <button
               type="button"
-              onClick={() => isMechanic ? onLogout?.() : setActiveScreen("desktop")}
+              onClick={() => isMechanic ? onLogout?.() : navigateFromMenu("desktop")}
               className="flex min-h-11 items-center gap-2 rounded-lg bg-violet-600 px-3 py-2 text-sm font-bold text-white hover:bg-violet-700"
             >
-              <House size={18} />
+              {isMechanic ? <LogOut size={18} /> : <House size={18} />}
               {isMechanic ? "Logout" : "Desktop Home"}
             </button>
 
-            <span className="text-sm font-black text-violet-700">
+            <button
+              type="button"
+              aria-label="Open navigation"
+              aria-expanded={mobileMenuOpen}
+              onClick={() => {
+                setCollapsed(false);
+                setMobileMenuOpen(true);
+              }}
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-200 text-violet-700"
+            >
+              <Menu size={24} />
+            </button>
+
+            <span className="hidden text-sm font-black text-violet-700 sm:inline">
               Car Workshop
             </span>
 

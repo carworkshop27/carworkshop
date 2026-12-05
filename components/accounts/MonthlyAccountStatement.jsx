@@ -409,7 +409,7 @@ export default function MonthlyAccountStatement({ setActiveScreen }) {
           }
         }
       `}</style>
-      <main className="px-6 py-8 lg:px-8">
+      <main className="min-w-0 px-3 py-4 sm:px-6 sm:py-8 lg:px-8">
         {/* Header */}
         <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center">
           <button
@@ -873,7 +873,7 @@ export default function MonthlyAccountStatement({ setActiveScreen }) {
               Financial Breakdown
             </h3>
 
-            <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
+            <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
               <table className="w-full text-left">
                 <thead className="bg-slate-50">
                   <tr className="border-b border-slate-200">

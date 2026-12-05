@@ -37,18 +37,46 @@ export async function GET() {
       return NextResponse.json([]);
     }
 
+    // CW_EXPENSE_ITEMS_BATCH_V1
     const expenseIds = expenses.map((expense) => expense.id);
 
-    const { data: items, error: itemsError } = await supabaseServer
-      .from("expense_items")
-      .select("*")
-      .in("expense_id", expenseIds)
-      .order("created_at", { ascending: true });
+    const items = [];
+    const batchSize = 100;
+    const pageSize = 500;
 
-    if (itemsError) {
-      console.error("Expense items load error:", itemsError);
+    for (let i = 0; i < expenseIds.length; i += batchSize) {
+      const batchIds = expenseIds.slice(i, i + batchSize);
+      let offset = 0;
 
-      return NextResponse.json({ error: itemsError.message }, { status: 500 });
+      while (true) {
+        const { data: batchItems, error: itemsError } =
+          await supabaseServer
+            .from("expense_items")
+            .select("*")
+            .in("expense_id", batchIds)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(offset, offset + pageSize - 1);
+
+        if (itemsError) {
+          console.error("Expense items load error:", itemsError);
+
+          return NextResponse.json(
+            { error: itemsError.message },
+            { status: 500 }
+          );
+        }
+
+        const rows = batchItems || [];
+
+        items.push(...rows);
+
+        if (rows.length < pageSize) {
+          break;
+        }
+
+        offset += rows.length;
+      }
     }
 
     const itemsByExpense = new Map();

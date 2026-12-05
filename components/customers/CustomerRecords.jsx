@@ -301,10 +301,10 @@ export default function CustomerRecords({ setActiveScreen }) {
     "mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100";
 
   return (
-    <div className="min-h-screen bg-slate-100 p-6">
+    <div className="min-h-screen bg-slate-100 p-3 sm:p-6">
       <div className="mx-auto max-w-7xl">
 
-        <div className="mb-6 flex items-center gap-4">
+        <div className="mb-6 flex flex-wrap items-center gap-3 sm:gap-4">
           <button
             type="button"
             onClick={() => setActiveScreen("desktop")}

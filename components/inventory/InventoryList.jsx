@@ -18,7 +18,7 @@ export default function InventoryList({
       <div className="min-h-screen bg-slate-100 text-slate-800 pb-12">
         <header className="bg-slate-900 text-white sticky top-0 z-50 shadow-md">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="flex items-center justify-between h-16 gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 py-3 sm:h-16 sm:flex-nowrap sm:gap-4 sm:py-0">
               <div className="flex items-center space-x-3">
                 <button 
                   onClick={() => setActiveScreen("desktop")} 
@@ -54,8 +54,8 @@ export default function InventoryList({
         </header>
 
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-          <div className="bg-white rounded-2xl border border-slate-300 shadow-sm overflow-hidden p-6">
-            <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-200">
+          <div className="bg-white min-w-0 rounded-2xl border border-slate-300 shadow-sm overflow-x-auto p-3 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6 pb-4 border-b border-slate-200">
               <div className="flex items-center space-x-3">
                 <div className="bg-purple-100 p-3 rounded-xl text-purple-700"><Layers className="w-6 h-6" /></div>
                 <div>

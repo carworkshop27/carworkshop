@@ -160,8 +160,8 @@ export default function MonthlyLedger({
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800">
-      <main className="px-6 lg:px-8 py-8">
-        <div className="mb-6 flex items-start justify-between">
+      <main className="px-3 py-4 sm:px-6 sm:py-8 lg:px-8">
+        <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-3xl font-black text-slate-900">
               Monthly Ledger
@@ -199,7 +199,7 @@ export default function MonthlyLedger({
             </button>
 
             {isMonthPickerOpen && (
-              <div className="absolute left-0 top-full z-50 mt-2 w-80 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
+              <div className="absolute left-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
                 <div className="mb-4 flex items-center justify-between">
                   <button
                     type="button"

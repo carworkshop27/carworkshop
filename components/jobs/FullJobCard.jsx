@@ -51,7 +51,7 @@ export default function FullJobCard({
     <div className="min-h-screen bg-slate-100 text-slate-800 pb-12">
       <header className="bg-slate-900 text-white sticky top-0 z-50 shadow-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16 gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3 sm:h-16 sm:flex-nowrap sm:gap-4 sm:py-0">
             <div className="flex items-center space-x-3">
               <button
                 onClick={() => setActiveScreen("job-cards")}

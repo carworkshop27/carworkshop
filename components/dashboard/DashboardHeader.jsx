@@ -16,7 +16,7 @@ export default function DashboardHeader({
   return (
     <header className="sticky top-0 z-50 bg-white border-b border-slate-200 shadow-sm">
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="h-[76px] flex items-center justify-between gap-5">
+        <div className="h-[76px] flex items-center justify-between gap-2 sm:gap-5">
           {/* =========================================================
               LOGO
           ========================================================= */}

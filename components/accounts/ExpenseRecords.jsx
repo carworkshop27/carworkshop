@@ -296,7 +296,7 @@ export default function ExpenseRecords({
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800">
-      <main className="px-6 lg:px-8 py-8">
+      <main className="min-w-0 px-3 py-4 sm:px-6 sm:py-8 lg:px-8">
         {/* Header */}
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
           <button
@@ -681,7 +681,7 @@ export default function ExpenseRecords({
                   Expense Details
                 </h3>
 
-                <div className="overflow-hidden rounded-xl border border-slate-200">
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
                   <table className="w-full">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-left">

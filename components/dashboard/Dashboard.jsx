@@ -1034,7 +1034,7 @@ export default function Dashboard({
               </p>
             </div>
 
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-2 sm:gap-3">
               <div className="bg-white border border-slate-200 rounded-xl px-5 py-3 shadow-sm">
                 <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
                   Date
@@ -1303,7 +1303,7 @@ export default function Dashboard({
                 </div>
               </div>
 
-              <div className="flex flex-col md:flex-row items-center justify-center gap-10 p-8">
+              <div className="flex flex-col md:flex-row items-center justify-center gap-5 p-4 sm:gap-10 sm:p-8">
                 <div
                   className="w-52 h-52 rounded-full flex items-center justify-center"
                   style={{

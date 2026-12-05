@@ -131,7 +131,7 @@ export default function OdooDesktop({ setActiveScreen, onLogout, currentUser }) 
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-100 via-white to-violet-50">
-      <header className="border-b border-slate-200 bg-white px-6 py-5">
+      <header className="border-b border-slate-200 bg-white px-3 py-3 sm:px-6 sm:py-5">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
           <div className="order-last ml-auto">
             <LoggedInUser currentUser={currentUser} />
@@ -159,7 +159,7 @@ export default function OdooDesktop({ setActiveScreen, onLogout, currentUser }) 
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-6 py-10">
+      <main className="mx-auto max-w-7xl px-3 py-5 sm:px-6 sm:py-10">
         <div className="mb-8">
           <h2 className="text-3xl font-black text-slate-900">
             Applications
@@ -169,7 +169,7 @@ export default function OdooDesktop({ setActiveScreen, onLogout, currentUser }) 
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 sm:gap-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
           {visibleApplications.map((app) => {
             const Icon = app.icon;
 
@@ -178,9 +178,9 @@ export default function OdooDesktop({ setActiveScreen, onLogout, currentUser }) 
                 key={app.name}
                 type="button"
                 onClick={() => setActiveScreen(app.screen)}
-                className="group flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:border-violet-300 hover:shadow-xl"
+                className="group flex flex-col items-center rounded-2xl border border-slate-200 bg-white min-w-0 p-3 sm:p-6 shadow-sm transition hover:-translate-y-1 hover:border-violet-300 hover:shadow-xl"
               >
-                <div className={`mb-4 flex h-16 w-16 items-center justify-center rounded-2xl ${app.color} shadow-md`}>
+                <div className={`mb-3 sm:mb-4 flex h-12 w-12 sm:h-16 sm:w-16 items-center justify-center rounded-2xl ${app.color} shadow-md`}>
                   <Icon className="h-8 w-8 text-white" />
                 </div>
 
@@ -194,7 +194,7 @@ export default function OdooDesktop({ setActiveScreen, onLogout, currentUser }) 
                   <span
                     lang="ar"
                     dir="rtl"
-                    className="text-center text-xl font-bold leading-relaxed text-slate-600"
+                    className="text-center text-base sm:text-xl font-bold leading-relaxed text-slate-600"
                   >
                     {app.nameAr}
                   </span>
