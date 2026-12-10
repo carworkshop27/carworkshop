@@ -77,6 +77,9 @@ export default function VehicleDelivery({
   const [delivery, setDelivery] = useState(null);
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("");
+
+  // CW_DELIVERY_PAYMENT_UI_V1
+  const [received, setReceived] = useState("0");
   const [comments, setComments] = useState("");
   const [records, setRecords] = useState([]);
   const [filter, setFilter] = useState("");
@@ -110,7 +113,7 @@ export default function VehicleDelivery({
     setError("");
     setJob(null);
     setDelivery(null);
-    setAmount("");
+    setAmount(""); setReceived("0");
     setMethod("");
     setComments("");
 
@@ -140,7 +143,7 @@ export default function VehicleDelivery({
         data.delivery?.payment_method || matchedMethod || ""
       );
 
-      setComments(data.delivery?.comments || "");
+      setComments(data.delivery?.comments || ""); setReceived(String(data.delivery?.amount_received ?? "0"));
 
     } catch (err) {
       setError(err.message);
@@ -164,10 +167,20 @@ export default function VehicleDelivery({
       return;
     }
 
+    if (!/^\d{1,12}(\.\d{1,2})?$/.test(received.trim())) {
+      setError("Please enter a valid received amount.");
+      return;
+    }
+
+    if (method === "Credit" && Number(received) > 0) {
+      setError("Select Cash or Online when recording a payment.");
+      return;
+    }
+
     if (!window.confirm(
       "Confirm vehicle delivery for " + job.id +
       "\nFinal amount: " + money(amount) +
-      "\nPayment method: " + method
+      "\nPayment method: " + method + "\nAmount received: " + money(received)
     )) return;
 
     setBusy(true);
@@ -179,7 +192,7 @@ export default function VehicleDelivery({
         body: JSON.stringify({
           jobId: job.id,
           finalDeliveryAmount: amount,
-          paymentMethod: method,
+          paymentMethod: method, amountReceived: received,
           comments
         })
       });
@@ -197,7 +210,7 @@ export default function VehicleDelivery({
     setJob(null);
     setDelivery(record);
     setAmount(String(record.final_delivery_amount));
-    setMethod(record.payment_method);
+    setMethod(record.payment_method); setReceived(String(record.amount_received ?? "0"));
     setComments(record.comments || "");
     setError("");
   }
@@ -392,6 +405,53 @@ export default function VehicleDelivery({
             </table>
           </div>
         </div>
+      )}
+
+      {details && (
+        <section className="cw-delivery-no-print mx-auto mb-4 max-w-5xl rounded-xl border border-blue-200 bg-white p-5">
+
+          <h2 className="mb-4 text-lg font-black text-slate-800">
+            Payment Collection
+          </h2>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+
+            <div>
+              <label className="mb-2 block text-sm font-bold">
+                Actual Amount Received (SAR)
+              </label>
+
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                className={inputClass}
+                value={received}
+                disabled={Boolean(delivery) || busy}
+                onChange={(e) => setReceived(e.target.value)}
+              />
+            </div>
+
+            <div className="rounded-lg border bg-slate-50 p-4">
+              <p className="text-sm font-bold text-slate-500">
+                Payment Received at Delivery
+              </p>
+              <p className="mt-2 text-xl font-black text-green-700">
+                {delivery && delivery.amount_received == null
+                  ? "Not recorded"
+                  : money(received)}
+              </p>
+            </div>
+
+          </div>
+
+          <p className="mt-3 text-xs text-slate-500">
+            Enter only the actual payment received now.
+            For unpaid credit deliveries, enter zero.
+            Previous payments are maintained in the customer ledger.
+          </p>
+
+        </section>
       )}
 
       {details && (

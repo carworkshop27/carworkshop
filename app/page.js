@@ -1259,6 +1259,7 @@ export default function Home() {
 
               intake_source: databaseJob.intake_source,
               intake_completed_at: databaseJob.intake_completed_at,
+              delivered_at: databaseJob.delivered_at,
 
               created_at: databaseJob.created_at,
               createdAt: databaseJob.created_at,
@@ -1396,6 +1397,7 @@ export default function Home() {
                 intake_date: row.intake_date,
                 intake_time: row.intake_time,
                 intake_completed_at: row.intake_completed_at,
+                delivered_at: row.delivered_at,
 
                 customerId: row.customer_id,
                 approximateCost: row.approximate_cost,
@@ -3408,6 +3410,24 @@ export default function Home() {
             </div>
 
             <div className="space-y-2">
+              {/* CW_JOB_DELIVERY_INDICATOR_V1 */}
+              {detailedJobCard.delivered_at && (
+                <div className="mb-4 rounded-xl border border-emerald-300 bg-emerald-50 p-4">
+                  <div className="text-lg font-black text-emerald-800">
+                    Vehicle Delivered
+                  </div>
+                  <div className="mt-1 text-sm font-semibold text-emerald-700">
+                    {new Date(detailedJobCard.delivered_at).toLocaleString(
+                      "en-GB",
+                      { timeZone: "Asia/Riyadh" }
+                    )}
+                  </div>
+                  <div className="mt-2 text-xs text-emerald-700">
+                    Vehicle delivery has been confirmed.
+                  </div>
+                </div>
+              )}
+
               {WORK_CYCLE_STEPS.map((step, index) => {
                 const isCompleted =
                   detailedJobCard.workCycle?.[step.id] || false;

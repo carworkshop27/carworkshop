@@ -38,6 +38,11 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
     quotationToEdit?.quotation_no || "",
   );
 
+  // CW_QUOTATION_CRM_CUSTOMER_LINK_V1
+  const [selectedCrmCustomerId, setSelectedCrmCustomerId] = useState(
+    quotationToEdit?.customer_id || ""
+  );
+
   const [customerName, setCustomerName] = useState(
     quotationToEdit?.customer_name || "",
   );
@@ -108,8 +113,10 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
           const key = name.toLocaleLowerCase();
           const previous = customerMap.get(key) || {};
 
-          customerMap.set(key, {
+          customerMap.delete(key);
+          customerMap.set(`crm-${customer.id}`, {
             id: `crm-${customer.id}`,
+            crmCustomerId: customer.id,
             name,
             address: customer.address || previous.address || "",
             phone: customer.phone || previous.phone || "",
@@ -120,7 +127,7 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
 
         if (active) {
           setAvailableCustomers(
-            Array.from(customerMap.values()).sort((a, b) =>
+            Array.from(customerMap.values()).filter((c) => c.crmCustomerId).sort((a, b) =>
               a.name.localeCompare(b.name)
             )
           );
@@ -146,6 +153,7 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
     : [];
 
   const selectCustomer = (customer) => {
+    setSelectedCrmCustomerId(customer.crmCustomerId || "");
     setCustomerName(customer.name);
     setCustomerAddress(customer.address);
     setContactNumber(customer.phone);
@@ -214,6 +222,10 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
   };
 
   const handleSaveQuotation = async () => {
+    if (!selectedCrmCustomerId) {
+      alert("Please select a registered customer from the customer suggestions.");
+      return;
+    }
     if (!customerName.trim()) {
       alert("Please enter Customer / Company.");
       return;
@@ -243,6 +255,7 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
         },
         body: JSON.stringify({
           id: quotationId || undefined,
+          customerId: selectedCrmCustomerId,
           customerName: customerName.trim(),
           address: customerAddress.trim(),
           contactNumber: contactNumber.trim(),
@@ -267,6 +280,8 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
       }
 
       setCustomerNo(data?.quotation_no || "");
+      setQuotationId(data?.id || quotationId);
+      setSelectedCrmCustomerId(data?.customer_id || selectedCrmCustomerId);
 
       alert(
         `${quotationId ? "Quotation updated successfully." : "Quotation saved successfully."}\nQuotation No.: ${
@@ -1125,6 +1140,7 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
                 type="text"
                 value={customerName}
                 onChange={(e) => {
+                  setSelectedCrmCustomerId("");
                   setCustomerName(e.target.value);
                   setShowCustomerSuggestions(true);
                 }}

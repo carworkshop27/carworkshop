@@ -32,7 +32,55 @@ export default function StandaloneSalesInvoiceRecords({ setActiveScreen, onEdit 
         throw new Error(result.error || "Failed to load invoices.");
       }
 
-      setRecords(result.invoices || []);
+            // CW_WORKSHOP_DRAFT_RECORDS_V1
+      const draftResponse = await fetch(
+        "/api/jobs/draft-invoice",
+        {
+          cache: "no-store",
+          credentials: "same-origin",
+        }
+      );
+
+      const draftResult = await draftResponse.json();
+
+      const workshopDrafts =
+        draftResponse.ok && draftResult.success
+          ? (draftResult.drafts || [])
+          : [];
+
+      const mappedDrafts = workshopDrafts.map((draft) => ({
+        ...draft,
+        id: `workshop-draft-${draft.job_id}`,
+        invoice_no: `DRAFT - ${draft.job_id}`,
+        invoice_date: String(
+          draft.invoice_date || draft.created_at || ""
+        ).slice(0, 10),
+        template_type: "Workshop Draft",
+        customer_name: draft.customer_name || "",
+        customer_phone: draft.customer_phone || "",
+        plate_number: draft.plate_number || "",
+        total_amount:
+          draft.total_amount ??
+          draft.final_delivery_amount ??
+          draft.confirmed_final_cost ??
+          draft.approximate_cost ??
+          null,
+        status: "Draft",
+        source_type: "JOB_CARD",
+        isWorkshopDraft: true,
+      }));
+
+      setRecords([
+        ...mappedDrafts,
+        ...(result.invoices || []),
+      ]);
+
+      if (!draftResponse.ok || !draftResult.success) {
+        setError(
+          draftResult.error ||
+          "Unable to load workshop drafts."
+        );
+      }
     } catch (err) {
       setError(err.message || "Failed to load invoices.");
     } finally {
@@ -56,6 +104,7 @@ export default function StandaloneSalesInvoiceRecords({ setActiveScreen, onEdit 
         record.customer_phone,
         record.plate_number,
         record.template_type,
+        record.job_id,
       ].some((value) =>
         String(value || "").toLowerCase().includes(query)
       )
@@ -149,7 +198,7 @@ export default function StandaloneSalesInvoiceRecords({ setActiveScreen, onEdit 
                     {record.customer_name}
                   </td>
                   <td className="px-4 py-3">
-                    {money(record.total_amount)}
+                    {record.total_amount == null ? "Pending" : money(record.total_amount)}
                   </td>
                   <td className="px-4 py-3 capitalize">
                     {record.status}
@@ -162,6 +211,7 @@ export default function StandaloneSalesInvoiceRecords({ setActiveScreen, onEdit 
                     >
                       View
                     </button>
+                    {!record.isWorkshopDraft && (
                     <button
                       type="button"
                       onClick={() => onEdit(record)}
@@ -169,6 +219,7 @@ export default function StandaloneSalesInvoiceRecords({ setActiveScreen, onEdit 
                     >
                       Edit / Print
                     </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -209,6 +260,115 @@ export default function StandaloneSalesInvoiceRecords({ setActiveScreen, onEdit 
               <p>Date: {selected.invoice_date}</p>
               <p>Type: {selected.template_type}</p>
               <p>Status: {selected.status}</p>
+
+              {/* CW_WORKSHOP_DRAFT_DETAILS_V1 */}
+              {selected.isWorkshopDraft && (
+                <div className="mt-4 space-y-4">
+
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 font-bold text-amber-800">
+                    DRAFT WORKSHOP SALES INVOICE - NOT ISSUED
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 rounded-lg border bg-slate-50 p-4 md:grid-cols-3">
+                    {[
+                      ["Job Card", selected.job_id],
+                      ["Job Status", selected.job_status],
+                      ["Customer", selected.customer_name],
+                      ["Phone", selected.customer_phone],
+                      ["Email", selected.customer_email],
+                      ["Company", selected.company_name],
+                      ["Vehicle Make", selected.vehicle_make],
+                      ["Vehicle Model", selected.vehicle_model],
+                      ["Plate Number", selected.plate_number],
+                      ["Year", selected.vehicle_year],
+                      ["Color", selected.vehicle_color],
+                      ["Intake Date", selected.intake_date],
+                      ["Payment Status (Job Card)", selected.payment_status],
+                    ].map(([label, value]) => (
+                      <div key={label}>
+                        <p className="text-xs font-bold text-slate-500">
+                          {label}
+                        </p>
+                        <p className="font-semibold">
+                          {value || "-"}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {[
+                    ["Body & Paint Work", selected.panels],
+                    ["Parts & Materials", selected.parts],
+                    ["Electrical Work", selected.electrical_items],
+                    ["Mechanical Work", selected.mechanical_items],
+                  ].map(([heading, items]) => (
+                    <section key={heading} className="rounded-lg border p-4">
+                      <h3 className="mb-3 font-black">{heading}</h3>
+
+                      {!Array.isArray(items) || !items.length ? (
+                        <p className="text-slate-500">No items recorded.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {items.map((item, index) => (
+                            <div key={index} className="rounded border bg-slate-50 p-3">
+                              {typeof item === "object" && item !== null
+                                ? Object.entries(item).map(([key, value]) => (
+                                    <div key={key} className="flex flex-wrap justify-between gap-2 py-1">
+                                      <span className="capitalize text-slate-500">
+                                        {key.replace(/([A-Z])/g, " $1").replace(/_/g, " ")}
+                                      </span>
+                                      <span className="font-semibold">
+                                        {typeof value === "object"
+                                          ? JSON.stringify(value)
+                                          : String(value ?? "-")}
+                                      </span>
+                                    </div>
+                                  ))
+                                : String(item)}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  ))}
+
+                  <div className="rounded-lg border p-4">
+                    <h3 className="mb-3 font-black">Financial Summary</h3>
+
+                    {[
+                      ["Original Estimated Cost", selected.approximate_cost],
+                      ["Confirmed Final Cost", selected.confirmed_final_cost],
+                      ["Taxable Amount", selected.taxable_amount],
+                      ["VAT (15%)", selected.vat_amount],
+                      ["Total Including VAT", selected.total_amount],
+                    ].map(([label, value]) => (
+                      <div key={label} className="flex justify-between border-b py-3">
+                        <span>{label}</span>
+                        <strong>
+                          {value == null ? "Pending" : `SAR ${money(value)}`}
+                        </strong>
+                      </div>
+                    ))}
+
+                    <p className="mt-3 font-bold text-blue-700">
+                      Cost Status: {selected.cost_status || "Pending"}
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg border p-4">
+                    <h3 className="mb-2 font-black">Job Card Notes</h3>
+                    <p className="whitespace-pre-wrap">
+                      {selected.notes || "No notes recorded."}
+                    </p>
+                  </div>
+
+                  <p className="rounded-lg bg-blue-50 p-3 text-blue-800">
+                    This draft is synchronized with the Job Card when records are refreshed.
+                    No official tax invoice has been issued.
+                  </p>
+
+                </div>
+              )}
             </div>
 
             <div className="mt-4 space-y-2">
@@ -221,7 +381,7 @@ export default function StandaloneSalesInvoiceRecords({ setActiveScreen, onEdit 
             </div>
 
             <p className="mt-4 text-lg font-black">
-              Total: SAR {money(selected.total_amount)}
+              Total: SAR {selected.total_amount == null ? "Pending" : money(selected.total_amount)}
             </p>
           </div>
         )}

@@ -167,6 +167,28 @@ export async function POST(request) {
 
     const jobId = String(body.jobId || "").trim();
 
+        // CW_DELIVERY_PAYMENT_API_V1
+    const amountReceived = String(
+      body.amountReceived ?? "0"
+    ).trim();
+
+    if (!/^\d{1,12}(\.\d{1,2})?$/.test(amountReceived)) {
+      return Response.json(
+        { success: false, error: "Invalid received amount." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      String(body.paymentMethod || "").trim() === "Credit" &&
+      Number(amountReceived) > 0
+    ) {
+      return Response.json(
+        { success: false, error: "Credit delivery cannot record a cash or online receipt." },
+        { status: 400 }
+      );
+    }
+
     const paymentMethod = String(
       body.paymentMethod || ""
     ).trim();
@@ -264,6 +286,7 @@ export async function POST(request) {
       original_intake_amount: job.approximate_cost,
       final_delivery_amount: finalAmount,
       payment_method: paymentMethod,
+      amount_received: Number(amountReceived),
 
       comments: comments || null,
 

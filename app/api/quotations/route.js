@@ -5,6 +5,53 @@ import { supabaseServer } from "../../../lib/supabaseServer";
 
 const VAT_RATE = 15;
 
+// CW_QUOTATION_CRM_CUSTOMER_LINK_V1
+async function validateQuotationCustomer(body) {
+  const customerId = String(body.customerId || "").trim();
+
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerId)) {
+    return {
+      error: "Please select a registered customer.",
+      status: 400,
+    };
+  }
+
+  const { data, error } = await supabaseServer
+    .from("crm_customers")
+    .select("id, first_name, last_name")
+    .eq("id", customerId)
+    .maybeSingle();
+
+  if (error) {
+    console.error("Quotation customer validation failed:", error);
+    return {
+      error: "Unable to validate the selected customer.",
+      status: 500,
+    };
+  }
+
+  if (!data) {
+    return {
+      error: "Selected customer does not exist in CRM.",
+      status: 400,
+    };
+  }
+
+  const registeredName = [data.first_name, data.last_name]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+
+  if (String(body.customerName || "").trim() !== registeredName) {
+    return {
+      error: "Customer name does not match the selected CRM customer. Please select the customer again.",
+      status: 400,
+    };
+  }
+
+  return { customerId: data.id };
+}
+
 const roundMoney = (value) => Number(Number(value || 0).toFixed(2));
 
 export async function GET() {
@@ -135,6 +182,17 @@ export async function POST(request) {
     }
 
     const body = await request.json();
+
+    const customerValidation = await validateQuotationCustomer(body);
+
+    if (customerValidation.error) {
+      return NextResponse.json(
+        { error: customerValidation.error },
+        { status: customerValidation.status }
+      );
+    }
+
+    const customerId = customerValidation.customerId;
 
     const customerName = String(body.customerName || "").trim();
 
@@ -293,6 +351,7 @@ export async function POST(request) {
       .from("quotations")
       .insert({
         quotation_no: quotationNumber,
+        customer_id: customerId,
         customer_name: customerName,
         address,
         contact_number: contactNumber,
@@ -446,6 +505,17 @@ export async function PUT(request) {
     }
     const body = await request.json();
 
+    const customerValidation = await validateQuotationCustomer(body);
+
+    if (customerValidation.error) {
+      return NextResponse.json(
+        { error: customerValidation.error },
+        { status: customerValidation.status }
+      );
+    }
+
+    const customerId = customerValidation.customerId;
+
     const quotationId = String(body.id || "").trim();
     const customerName = String(body.customerName || "").trim();
     const address = String(body.address || "").trim();
@@ -561,6 +631,7 @@ export async function PUT(request) {
     const { data: quotationData, error: quotationError } = await supabaseServer
       .from("quotations")
       .update({
+        customer_id: customerId,
         customer_name: customerName,
         address,
         contact_number: contactNumber,
