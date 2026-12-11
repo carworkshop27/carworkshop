@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import SupplierPayments from "./SupplierPayments";
 import {
   ArrowLeft,
   FileText,
@@ -601,6 +602,15 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
                   </p>
                 </div>
               </section>
+
+              {/* CW_SUPPLIER_PAYMENT_PANEL_V1 */}
+
+              <SupplierPayments
+                key={selectedPurchase.id}
+                purchase={selectedPurchase}
+                onChanged={loadPurchases}
+              />
+
 
               {/* Purchase Items */}
               <section>

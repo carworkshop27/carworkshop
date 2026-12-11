@@ -10,6 +10,7 @@ import {
 export const dynamic = "force-dynamic";
 
 // WORKSHOP_JOB_FINANCIAL_SUMMARY_V1
+// CW_ADJUSTED_JOB_FINANCIAL_SUMMARY_V1
 
 function reply(data, status = 200) {
   return Response.json(data, {
@@ -51,7 +52,7 @@ export async function GET(request) {
     }
 
     const { data, error } = await supabaseAdmin
-      .from("workshop_job_financial_summary")
+      .from("cw_job_adjusted_financial_summary")
       .select(`
         job_id,
         customer_id,
@@ -65,7 +66,12 @@ export async function GET(request) {
         calculated_payment_status,
         cost_status,
         currency,
-        vat_included
+        vat_included,
+        original_charge_total,
+        credited_total,
+        adjusted_charge_total,
+        adjusted_recorded_balance,
+        adjusted_payment_status
       `)
       .eq("job_id", jobId)
       .maybeSingle();

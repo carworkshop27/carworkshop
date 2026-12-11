@@ -1,7 +1,39 @@
+import { requireWorkshopAdminOrManager } from "../../../lib/workshopAuth";
+
+// CW_SECURE_PURCHASE_ACCESS_V1
+
+async function requirePurchaseAccess(request) {
+  const auth = await requireWorkshopAdminOrManager();
+
+  if (!auth.authorized) {
+    return Response.json(
+      { error: auth.error || "Access denied." },
+      { status: auth.status || 403 }
+    );
+  }
+
+  if (
+    request &&
+    request.headers.get("origin") !==
+      new URL(request.url).origin
+  ) {
+    return Response.json(
+      { error: "Invalid request origin." },
+      { status: 403 }
+    );
+  }
+
+  return null;
+}
+
+import { supabaseAdmin } from "../../../lib/supabaseAdmin";
 import { enforceManagerApiAccess } from "../../../lib/managerApiGuard";
 import { supabaseServer } from "../../../lib/supabaseServer";
 
 export async function GET() {
+  const accessDenied = await requirePurchaseAccess(null);
+  if (accessDenied) return accessDenied;
+
   const managerAccessDenied = await enforceManagerApiAccess(
     "/api/purchases",
     "GET"
@@ -47,6 +79,9 @@ export async function GET() {
 }
 
 export async function POST(request) {
+  const accessDenied = await requirePurchaseAccess(request);
+  if (accessDenied) return accessDenied;
+
   const managerAccessDenied = await enforceManagerApiAccess(
     "/api/purchases",
     "POST"
@@ -61,11 +96,35 @@ export async function POST(request) {
 
     const purchaseNo = formData.get("purchaseNo");
     const purchaseDate = formData.get("purchaseDate");
-    const supplier = formData.get("supplier");
+    // CW_PURCHASE_PARTNER_V1
+    const supplierId = String(formData.get("supplierId") || "").trim();
+
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(supplierId)) {
+      return Response.json(
+        { error: "Please select a valid business partner." },
+        { status: 400 }
+      );
+    }
+
+    const { data: partner, error: partnerError } = await supabaseServer
+      .from("crm_customers")
+      .select("id,first_name,last_name,customer_vat")
+      .eq("id", supplierId)
+      .single();
+
+    if (partnerError || !partner) {
+      return Response.json(
+        { error: "Business partner could not be loaded." },
+        { status: 400 }
+      );
+    }
+
+    const supplier = [partner.first_name, partner.last_name]
+      .filter(Boolean).join(" ");
     const supplierInvoiceNo = formData.get("supplierInvoiceNo");
     const paymentMethod = formData.get("paymentMethod");
     const paymentStatus = formData.get("paymentStatus");
-    const vatRegistrationNumber = formData.get("vatRegistrationNumber");
+    const vatRegistrationNumber = partner.customer_vat || null;
     const itemsJson = formData.get("items");
     const subtotal = formData.get("subtotal");
     const additionalDiscount = Number(
@@ -264,28 +323,58 @@ export async function POST(request) {
     /*
      * Create the purchase record.
      */
-    const { data: purchaseData, error: purchaseError } = await supabaseServer
-      .from("purchases")
-      .insert({
-        purchase_no: purchaseNo,
-        purchase_date: purchaseDate,
-        supplier,
-        supplier_invoice_no: supplierInvoiceNo || null,
-        payment_method: paymentMethod || "Credit",
-        payment_status: paymentStatus || "Unpaid",
-        vat_registration_number: vatRegistrationNumber || null,
-        subtotal: Number(subtotal) || 0,
-        additional_discount: additionalDiscount,
-        vat_amount: Number(vatAmount) || 0,
-        grand_total: Number(grandTotal) || 0,
-        invoice_file_name: invoiceFile?.name || null,
-        invoice_file_path: uploadedInvoicePath,
-      })
-      .select()
-      .single();
+    // CW_ATOMIC_PURCHASE_API_V1
+
+    if (paymentStatus !== "Unpaid") {
+      if (uploadedInvoicePath) {
+        await supabaseServer.storage
+          .from("purchase-invoices")
+          .remove([uploadedInvoicePath]);
+      }
+
+      return Response.json(
+        { error: "Save as Unpaid before recording actual payments." },
+        { status: 400 }
+      );
+    }
+
+    const purchaseHeader = {
+      purchase_no: purchaseNo,
+      purchase_date: purchaseDate,
+      supplier_id: supplierId,
+      supplier,
+      supplier_invoice_no: supplierInvoiceNo || null,
+      payment_method: paymentMethod || "Credit",
+      payment_status: "Unpaid",
+      vat_registration_number: vatRegistrationNumber || null,
+      subtotal: Number(subtotal) || 0,
+      additional_discount: additionalDiscount,
+      vat_amount: Number(vatAmount) || 0,
+      grand_total: Number(grandTotal) || 0,
+      invoice_file_name: invoiceFile?.name || null,
+      invoice_file_path: uploadedInvoicePath,
+    };
+
+    const purchaseItems = items.map(item => ({
+      item_name: item.item || item.itemName || "",
+      quantity: Number(item.quantity),
+      unit_price: Number(item.unitPrice),
+      discount: Number(item.discount) || 0,
+      line_total: Number(item.total ?? item.lineTotal),
+    }));
+
+    const {
+      data: purchaseId,
+      error: purchaseError
+    } = await supabaseAdmin.rpc("cw_create_linked_purchase",
+      {
+        p_header: purchaseHeader,
+        p_items: purchaseItems,
+      }
+    );
 
     if (purchaseError) {
-      console.error("Purchases POST error:", purchaseError);
+      console.error("Atomic purchase creation failed:", purchaseError);
 
       if (uploadedInvoicePath) {
         await supabaseServer.storage
@@ -298,54 +387,23 @@ export async function POST(request) {
           error: "Failed to create purchase",
           details: purchaseError.message,
         },
-        { status: 500 },
+        { status: 400 }
       );
     }
 
-    /*
-     * Create purchase items.
-     */
-    const purchaseItems = items.map((item) => ({
-      purchase_id: purchaseData.id,
-      item_name: item.item || item.itemName || "",
-      quantity: Number(item.quantity) || 1,
-      unit_price: Number(item.unitPrice) || 0,
-      discount: Number(item.discount) || 0,
-      line_total: Number(item.total ?? item.lineTotal) || 0,
-    }));
+    // Database transaction committed.
+    // Prevent attachment cleanup after successful creation.
 
-    const { data: itemsData, error: itemsError } = await supabaseServer
-      .from("purchase_items")
-      .insert(purchaseItems)
-      .select();
-
-    if (itemsError) {
-      console.error("Purchase items POST error:", itemsError);
-
-      await supabaseServer.from("purchases").delete().eq("id", purchaseData.id);
-
-      if (uploadedInvoicePath) {
-        await supabaseServer.storage
-          .from("purchase-invoices")
-          .remove([uploadedInvoicePath]);
-      }
-
-      return Response.json(
-        {
-          error: "Failed to create purchase items",
-          details: itemsError.message,
-        },
-        { status: 500 },
-      );
-    }
+    uploadedInvoicePath = null;
 
     return Response.json(
       {
-        ...purchaseData,
-        purchase_items: itemsData,
+        id: purchaseId,
+        success: true,
       },
-      { status: 201 },
+      { status: 201 }
     );
+
   } catch (error) {
     console.error("Purchases POST request error:", error);
 
@@ -368,6 +426,9 @@ export async function POST(request) {
 // PURCHASE_EDIT_API_V1
 
 export async function PUT(request) {
+  const accessDenied = await requirePurchaseAccess(request);
+  if (accessDenied) return accessDenied;
+
   try {
     const denied = await enforceManagerApiAccess(
       "/api/purchases",
@@ -402,7 +463,7 @@ export async function PUT(request) {
       );
     }
 
-    if (!["Unpaid", "Paid"].includes(paymentStatus)) {
+    if (paymentStatus !== "Unpaid") {
       return Response.json(
         { error: "Invalid payment status." },
         { status: 400 }

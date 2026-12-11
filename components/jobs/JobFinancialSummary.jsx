@@ -1,8 +1,9 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useState } from "react";
 import { CreditCard, RefreshCw } from "lucide-react";
 
+// CW_ADJUSTED_JOB_FINANCIAL_UI_V1
 function money(value) {
   if (value === null || value === undefined) {
     return "Not confirmed";
@@ -98,10 +99,10 @@ export default function JobFinancialSummary({
     financial?.job_id === jobId ? financial : null;
 
   const paymentStatus =
-    current?.calculated_payment_status;
+    current?.adjusted_payment_status || current?.calculated_payment_status;
 
   const statusColor =
-    paymentStatus === "Paid"
+    ["Paid", "Fully Credited"].includes(paymentStatus)
       ? "bg-emerald-100 text-emerald-800 border-emerald-300"
       : paymentStatus === "Partially Paid"
         ? "bg-amber-100 text-amber-800 border-amber-300"
@@ -172,11 +173,19 @@ export default function JobFinancialSummary({
 
           <div className="rounded-xl bg-slate-900 text-white p-5">
             <p className="text-xs font-bold uppercase tracking-wider text-slate-300">
-              Outstanding Balance
+              {paymentStatus === "Credit Balance" ? "Customer Credit Balance" : "Outstanding Balance"}
             </p>
 
             <p className="mt-2 text-3xl font-black">
-              {money(current.outstanding_balance)}
+              {paymentStatus === "BALANCE_ERROR"
+  ? "Review required"
+  : current.adjusted_recorded_balance == null
+    ? "Not confirmed"
+    : money(
+        paymentStatus === "Credit Balance"
+          ? Math.abs(Number(current.adjusted_recorded_balance))
+          : current.adjusted_recorded_balance
+      )}
             </p>
 
             <p className="mt-1 text-xs text-slate-300">
@@ -205,6 +214,23 @@ export default function JobFinancialSummary({
             />
 
             <FinancialField
+              label="Original Charge Total"
+              value={money(current.original_charge_total)}
+            />
+
+            <FinancialField
+              label="Issued Credit Notes"
+              value={money(current.credited_total)}
+              color="text-amber-700"
+            />
+
+            <FinancialField
+              label="Adjusted Charge Total"
+              value={money(current.adjusted_charge_total)}
+              color="text-blue-700"
+            />
+
+            <FinancialField
               label="Total Amount Paid"
               value={money(current.total_paid)}
               color="text-emerald-700"
@@ -217,18 +243,18 @@ export default function JobFinancialSummary({
             <p className="text-xs font-semibold text-slate-500">
               Cost Status: {current.cost_status}
               {" | "}
-              All amounts excluding VAT
+              Repair costs exclude VAT; financial totals include recorded invoice VAT where applicable.
             </p>
 
             <p className="text-xs font-semibold text-slate-500">
-              Payment status is calculated from the Customer Ledger.
+              Payment status includes recorded payments and issued sales credit notes.
             </p>
 
           </div>
 
           <div className="print:hidden rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-800">
-            Final cost confirmation and payment recording will be
-            available after secure financial transaction integration.
+            Financial balances are calculated from recorded transactions.
+            Draft credit notes do not reduce outstanding balances.
           </div>
 
         </>

@@ -11,6 +11,10 @@ import {
 
 import { useEffect, useRef, useState } from "react";
 import CustomerStatement from "../accounts/CustomerStatement";
+import BusinessPartnerStatement from "../accounts/BusinessPartnerStatement";
+import CustomerReceipts from "../accounts/CustomerReceipts";
+import CreditNotes from "../accounts/CreditNotes";
+import ZatcaConfiguration from "../accounts/ZatcaConfiguration";
 
 const today = () =>
   new Intl.DateTimeFormat("en-CA", {
@@ -70,6 +74,44 @@ export default function CustomerRecords({ setActiveScreen }) {
   const [records, setRecords] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
+
+  // CW_BUSINESS_PARTNER_MASTER_V1
+  // CW_FINANCIAL_TAB_PERMISSION_V1
+  const [canAccessFinancials, setCanAccessFinancials] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    fetch("/api/business-partner-permission", {
+      cache: "no-store",
+      signal: controller.signal
+    })
+      .then(response => {
+        if (!response.ok) throw new Error("Permission unavailable");
+        return response.json();
+      })
+      .then(data => {
+        if (!controller.signal.aborted) {
+          setCanAccessFinancials(data.canAccessFinancials === true);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setCanAccessFinancials(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, []);
+
+const [roleFilter, setRoleFilter] = useState("all");
+
+  const partnerRole = (record) => {
+    if (record.is_customer && record.is_supplier) return "Both";
+    if (record.is_customer) return "Customer";
+    if (record.is_supplier) return "Supplier";
+    return "Unclassified";
+  };
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -224,8 +266,13 @@ export default function CustomerRecords({ setActiveScreen }) {
   const search = searchTerm.trim().toLowerCase();
 
   const filteredRecords = records.filter((record) => {
+    if (roleFilter === "customers" && !record.is_customer) return false;
+    if (roleFilter === "suppliers" && !record.is_supplier) return false;
+    if (roleFilter === "both" && !(record.is_customer && record.is_supplier)) return false;
+    if (roleFilter === "unclassified" && (record.is_customer || record.is_supplier)) return false;
     const values = [
       record.customer_number,
+      partnerRole(record),
       record.registration_date,
       record.first_name,
       record.last_name,
@@ -315,7 +362,7 @@ export default function CustomerRecords({ setActiveScreen }) {
           </button>
 
           <h1 className="text-3xl font-black text-slate-900">
-            Customers
+            Business Partners
           </h1>
         </div>
 
@@ -333,7 +380,7 @@ export default function CustomerRecords({ setActiveScreen }) {
             <Users size={26} />
 
             <Bilingual
-              en="Customer Records"
+              en="Business Partner Records"
               ar={"\u0633\u062c\u0644 \u0627\u0644\u0639\u0645\u0644\u0627\u0621"}
             />
           </button>
@@ -351,7 +398,7 @@ export default function CustomerRecords({ setActiveScreen }) {
             <UserPlus size={26} />
 
             <Bilingual
-              en="New Customer Registration"
+              en="New Business Partner"
               ar={"\u062a\u0633\u062c\u064a\u0644 \u0639\u0645\u064a\u0644 \u062c\u062f\u064a\u062f"}
             />
           </button>
@@ -371,6 +418,71 @@ export default function CustomerRecords({ setActiveScreen }) {
               ar={"\u0643\u0634\u0641 \u062d\u0633\u0627\u0628 \u0627\u0644\u0639\u0645\u064a\u0644"}
             />
           </button>
+
+          {/* CW_PARTNER_STATEMENT_TAB_V1 */}
+
+          {canAccessFinancials && (<button
+            type="button"
+            disabled={saving}
+            onClick={() => changeTab("partner-statement")}
+            className={`flex items-center gap-3 rounded-xl px-6 py-3 shadow-sm ${
+              tab === "partner-statement"
+                ? "bg-violet-600 text-white"
+                : "border border-slate-300 bg-white text-slate-700"
+            }`}
+          >
+            <Bilingual
+              en="Business Partner Statement"
+              ar={"\u0643\u0634\u0641 \u062d\u0633\u0627\u0628 \u0634\u0631\u064a\u0643 \u0627\u0644\u0623\u0639\u0645\u0627\u0644"}
+            />
+          </button>)}
+{/* CW_CUSTOMER_RECEIPTS_TAB_V1 */}
+{canAccessFinancials && (<button
+  type="button"
+  onClick={() => changeTab("customer-receipts")}
+  className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+    tab === "customer-receipts"
+      ? "bg-blue-700 text-white"
+      : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+  }`}
+>
+  Customer Receipts / سندات القبض
+</button>)}
+
+{/* CW_ZATCA_CONFIGURATION_TAB_V1 */}
+{canAccessFinancials && (<button
+  type="button"
+  disabled={saving}
+  onClick={() => changeTab("zatca-configuration")}
+  className={`flex items-center gap-3 rounded-xl px-6 py-3 shadow-sm ${
+    tab === "zatca-configuration"
+      ? "bg-violet-600 text-white"
+      : "border border-slate-300 bg-white text-slate-700"
+  }`}
+>
+  <Bilingual
+    en="ZATCA Configuration"
+    ar={"\u0625\u0639\u062f\u0627\u062f\u0627\u062a \u0627\u0644\u0641\u0648\u062a\u0631\u0629 \u0627\u0644\u0625\u0644\u0643\u062a\u0631\u0648\u0646\u064a\u0629"}
+  />
+</button>)}
+
+{/* CW_CREDIT_NOTES_TAB_V1 */}
+{canAccessFinancials && (<button
+  type="button"
+  disabled={saving}
+  onClick={() => changeTab("credit-notes")}
+  className={`flex items-center gap-3 rounded-xl px-6 py-3 shadow-sm ${
+    tab === "credit-notes"
+      ? "bg-violet-600 text-white"
+      : "border border-slate-300 bg-white text-slate-700"
+  }`}
+>
+  <Bilingual
+    en="Credit Notes"
+    ar={"\u0627\u0644\u0625\u0634\u0639\u0627\u0631\u0627\u062a \u0627\u0644\u062f\u0627\u0626\u0646\u0629"}
+  />
+</button>)}
+
         </div>
 
         {error && (
@@ -397,20 +509,44 @@ export default function CustomerRecords({ setActiveScreen }) {
                   onChange={(event) =>
                     setSearchTerm(event.target.value)
                   }
-                  placeholder="Search customer number, name or mobile..."
+                  placeholder="Search partner number, name, mobile or VAT..."
                   className="w-full bg-transparent py-3 outline-none"
                 />
               </div>
 
               <div className="rounded-xl bg-white px-5 py-3 font-bold text-slate-700 shadow-sm">
-                Total Customers: {records.length}
+                Showing: {filteredRecords.length} / {records.length}
               </div>
+            </div>
+
+            <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
+              {[
+                ["all", "All Partners", records.length],
+                ["customers", "Customers", records.filter(r => r.is_customer).length],
+                ["suppliers", "Suppliers", records.filter(r => r.is_supplier).length],
+                ["both", "Both Roles", records.filter(r => r.is_customer && r.is_supplier).length],
+                ["unclassified", "Unclassified", records.filter(r => !r.is_customer && !r.is_supplier).length],
+              ].map(([value, label, count]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setRoleFilter(value)}
+                  className={`rounded-xl border p-4 text-left shadow-sm ${
+                    roleFilter === value
+                      ? "border-violet-600 bg-violet-600 text-white"
+                      : "border-slate-200 bg-white text-slate-700"
+                  }`}
+                >
+                  <div className="text-sm font-bold">{label}</div>
+                  <div className="mt-1 text-2xl font-black">{count}</div>
+                </button>
+              ))}
             </div>
 
             <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
               {isLoading ? (
                 <div className="p-10 text-center text-slate-500">
-                  Loading customer records...
+                  Loading business partners...
                 </div>
               ) : (
                 <table className="w-full min-w-[1100px] border-collapse text-left">
@@ -418,9 +554,9 @@ export default function CustomerRecords({ setActiveScreen }) {
                     <tr>
                       {[
                         ...(canEdit ? ["Action"] : []),
-                        "Customer Number",
+                        "Partner Number",
                         "Registration Date",
-                        "Customer Name",
+                        "Partner Name", "Partner Type",
                         "Mobile Number",
                         "Email",
                         "Address",
@@ -471,6 +607,20 @@ export default function CustomerRecords({ setActiveScreen }) {
                             .join(" ") || "-"}
                         </td>
 
+                        <td className="whitespace-nowrap px-4 py-4">
+                          <span className={`rounded-full px-3 py-1 text-xs font-bold ${
+                            record.is_customer && record.is_supplier
+                              ? "bg-violet-100 text-violet-700"
+                              : record.is_supplier
+                                ? "bg-amber-100 text-amber-700"
+                                : record.is_customer
+                                  ? "bg-blue-100 text-blue-700"
+                                  : "bg-slate-100 text-slate-600"
+                          }`}>
+                            {partnerRole(record)}
+                          </span>
+                        </td>
+
                         {[
                           record.phone,
                           record.email,
@@ -492,10 +642,10 @@ export default function CustomerRecords({ setActiveScreen }) {
                     {filteredRecords.length === 0 && (
                       <tr>
                         <td
-                          colSpan={canEdit ? 10 : 9}
+                          colSpan={canEdit ? 11 : 10}
                           className="p-10 text-center text-slate-500"
                         >
-                          No customer records found.
+                          No business partners found.
                         </td>
                       </tr>
                     )}
@@ -504,6 +654,14 @@ export default function CustomerRecords({ setActiveScreen }) {
               )}
             </div>
           </>
+        ) : tab === "zatca-configuration" ? (
+          <ZatcaConfiguration />
+        ) : tab === "credit-notes" ? (
+          <CreditNotes />
+        ) : tab === "customer-receipts" ? (
+  <CustomerReceipts />
+) : tab === "partner-statement" ? (
+          <BusinessPartnerStatement />
         ) : tab === "statement" ? (
           <CustomerStatement
             embedded={true}
@@ -517,8 +675,8 @@ export default function CustomerRecords({ setActiveScreen }) {
             <div className="mb-6 border-b border-slate-200 pb-4">
               <h2 className="text-2xl font-black text-slate-900">
                 {editingCustomer
-                  ? "Edit Customer"
-                  : "New Customer Registration"}
+                  ? "Edit Business Partner"
+                  : "New Business Partner Registration"}
               </h2>
             </div>
 
@@ -527,7 +685,7 @@ export default function CustomerRecords({ setActiveScreen }) {
 
                 <div>
                   <Bilingual
-                    en="Customer Number"
+                    en="Partner Number"
                     ar={"\u0631\u0642\u0645 \u0627\u0644\u0639\u0645\u064a\u0644"}
                   />
 
@@ -591,7 +749,7 @@ export default function CustomerRecords({ setActiveScreen }) {
                         ? "Saving..."
                         : editingCustomer
                           ? "Save Changes"
-                          : "Register Customer"
+                          : "Register Business Partner"
                     }
                     ar={
                       editingCustomer

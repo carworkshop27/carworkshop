@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ArrowLeft, Plus, Trash2, Upload, FileText, Save } from "lucide-react";
 
 export default function PurchaseEntry({
@@ -24,9 +24,59 @@ export default function PurchaseEntry({
 
   const [purchaseDate, setPurchaseDate] = useState(purchaseToEdit?.purchase_date || today);
   const [supplier, setSupplier] = useState(purchaseToEdit?.supplier || "");
+  // CW_PURCHASE_PARTNER_V1
+  const [supplierId, setSupplierId] = useState(
+    purchaseToEdit?.supplier_id || ""
+  );
+  const [partners, setPartners] = useState([]);
+  const [partnerSearch, setPartnerSearch] = useState("");
+  const [partnerError, setPartnerError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    fetch("/api/crm/customers", { cache: "no-store" })
+      .then(async response => {
+        if (!response.ok) throw new Error("Unable to load business partners.");
+        return response.json();
+      })
+      .then(data => {
+        if (active) setPartners(Array.isArray(data) ? data : []);
+      })
+      .catch(error => {
+        if (active) setPartnerError(error.message);
+      });
+
+    return () => { active = false; };
+  }, []);
+
+  const partnerName = partner =>
+    [partner.first_name, partner.last_name]
+      .filter(Boolean).join(" ");
+
+  const visiblePartners = partners.filter(partner =>
+    partner.id === supplierId ||
+    [
+      partnerName(partner),
+      partner.customer_number,
+      partner.phone,
+      partner.customer_vat
+    ].join(" ").toLowerCase().includes(
+      partnerSearch.trim().toLowerCase()
+    )
+  );
+
+  const selectSupplier = id => {
+    const partner = partners.find(record => record.id === id);
+
+    setSupplierId(id);
+    setSupplier(partner ? partnerName(partner) : "");
+    setVatRegistrationNumber(partner?.customer_vat || "");
+  };
+
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useState(purchaseToEdit?.supplier_invoice_no || "");
   const [paymentMethod, setPaymentMethod] = useState(purchaseToEdit?.payment_method || "Credit");
-  const [paymentStatus, setPaymentStatus] = useState(purchaseToEdit?.payment_status || "Unpaid");
+  const paymentStatus = "Unpaid";
   const [vatRegistrationNumber, setVatRegistrationNumber] = useState(purchaseToEdit?.vat_registration_number || "");
   const [invoiceFile, setInvoiceFile] = useState(null);
 
@@ -203,8 +253,8 @@ export default function PurchaseEntry({
       alert("Partial payment is not supported during purchase editing.");
       return;
     }
-    if (!supplier.trim()) {
-      alert("Please enter the supplier / vendor name.");
+    if ((!isEditing && !supplierId) || !supplier.trim()) {
+      alert("Please select a business partner.");
       return;
     }
 
@@ -259,6 +309,7 @@ export default function PurchaseEntry({
     }
     formData.append("purchaseDate", purchaseDate);
     formData.append("supplier", supplier);
+    formData.append("supplierId", supplierId);
     formData.append("supplierInvoiceNo", supplierInvoiceNo);
     formData.append("vatRegistrationNumber", vatRegistrationNumber);
     formData.append("paymentMethod", paymentMethod);
@@ -418,32 +469,49 @@ export default function PurchaseEntry({
             {/* Supplier */}
             <div>
               <label className="mb-2 block text-sm font-bold text-slate-700">
-                Supplier / Vendor
+                Supplier / Business Partner
               </label>
 
-              <input
-                type="text"
-                value={supplier}
-                onChange={(event) => setSupplier(event.target.value)}
-                placeholder="Enter supplier name"
-                className="
-                  w-full
-                  rounded-xl
-                  border
-                  border-slate-200
-                  bg-white
-                  px-4
-                  py-3
-                  text-sm
-                  font-semibold
-                  text-slate-700
-                  outline-none
-                  placeholder:text-slate-400
-                  focus:border-blue-500
-                  focus:ring-2
-                  focus:ring-blue-100
-                "
-              />
+              {isEditing ? (
+                <div className="rounded-xl border bg-slate-50 p-3">
+                  {supplier}
+                </div>
+              ) : (
+                <>
+                  <input
+                    type="search"
+                    value={partnerSearch}
+                    onChange={event => setPartnerSearch(event.target.value)}
+                    placeholder="Search name, partner number, mobile or VAT..."
+                    className="mb-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
+                  />
+
+                  <select
+                    value={supplierId}
+                    onChange={event => selectSupplier(event.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold"
+                  >
+                    <option value="">Select Business Partner</option>
+
+                    {visiblePartners.map(partner => (
+                      <option key={partner.id} value={partner.id}>
+                        {partner.customer_number} - {partnerName(partner)}
+                      </option>
+                    ))}
+                  </select>
+
+                  {partnerError && (
+                    <p className="mt-2 text-sm text-red-600">
+                      {partnerError}
+                    </p>
+                  )}
+
+                  <p className="mt-2 text-xs text-slate-500">
+                    All business partners are available.
+                    Supplier classification is assigned after saving.
+                  </p>
+                </>
+              )}
             </div>
 
             {/* Supplier Invoice */}
@@ -516,30 +584,24 @@ export default function PurchaseEntry({
                 Payment Status
               </label>
 
-              <select
-                value={paymentStatus}
-                onChange={(event) => setPaymentStatus(event.target.value)}
-                className="
-                  w-full
-                  rounded-xl
-                  border
-                  border-slate-200
-                  bg-white
-                  px-4
-                  py-3
-                  text-sm
-                  font-semibold
-                  text-slate-700
-                  outline-none
-                  focus:border-blue-500
-                  focus:ring-2
-                  focus:ring-blue-100
-                "
-              >
-                <option>Paid</option>
-                <option>Unpaid</option>
-                {!isEditing && <option>Partial</option>}
-              </select>
+              {/* CW_AUTOMATIC_PURCHASE_STATUS_V1 */}
+
+              <div className="w-full rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+
+                <span className="text-sm font-black text-amber-700">
+                  Unpaid
+                </span>
+
+                <span className="ml-2 text-xs font-semibold text-slate-500">
+                  Automatic
+                </span>
+
+              </div>
+
+              <p className="mt-2 text-xs font-medium text-slate-500">
+                Record actual payments from Purchase Records.
+                Payment status and supplier balance update automatically.
+              </p>
             </div>
 
             {/* VAT Registration Number */}
