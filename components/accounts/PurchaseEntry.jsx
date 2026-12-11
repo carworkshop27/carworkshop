@@ -454,7 +454,11 @@ export default function PurchaseEntry({
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(result?.error || "Failed to save purchase");
+        throw new Error(
+          [result?.error, result?.details]
+            .filter(Boolean)
+            .join(": ") || "Failed to save purchase"
+        );
       }
 
       console.log("Purchase saved:", result);
@@ -1112,6 +1116,31 @@ export default function PurchaseEntry({
                 className="hidden"
               />
             </label>
+            {/* CW_PURCHASE_REMOVE_ATTACHMENT_V1 */}
+            {!isEditing && invoiceFile && (
+              <div className="mt-3 flex items-center justify-between gap-3">
+                <span className="text-xs text-slate-500">
+                  {(invoiceFile.size / 1024 / 1024).toFixed(2)} MB
+                </span>
+
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={(event) => {
+                    const input = event.currentTarget
+                      .closest("div.rounded-2xl")
+                      ?.querySelector('input[type="file"]');
+
+                    if (input) input.value = "";
+
+                    setInvoiceFile(null);
+                  }}
+                  className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-bold text-red-600 hover:bg-red-100 disabled:opacity-50"
+                >
+                  Remove Attachment
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Totals */}
