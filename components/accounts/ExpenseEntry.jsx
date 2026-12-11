@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { prepareInvoiceUpload } from "../../lib/pdfOptimizer";
 
 export default function ExpenseEntry({ setActiveScreen }) {
   const [expenseDate, setExpenseDate] = useState(
@@ -396,8 +397,12 @@ export default function ExpenseEntry({ setActiveScreen }) {
         ),
       );
 
+      // CW_PDF_UPLOAD_INTEGRATION_V1
       if (invoiceFile) {
-        formData.append("invoiceFile", invoiceFile);
+        const preparedFile =
+          await prepareInvoiceUpload(invoiceFile);
+
+        formData.append("invoiceFile", preparedFile);
       }
 
       const response = await fetch("/api/expenses", {

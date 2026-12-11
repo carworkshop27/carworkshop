@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { prepareInvoiceUpload } from "../../lib/pdfOptimizer";
 
 const ADMIN_ID = "4502b4f1-2e5b-4e62-81c5-0b6e93ec66a1";
 const newRow = () => ({
@@ -201,7 +202,11 @@ export default function ExpenseEdit({
       if (replacementInvoice) {
         const formData = new FormData();
         formData.append("expenseData", JSON.stringify(expenseData));
-        formData.append("invoiceFile", replacementInvoice);
+        // CW_PDF_UPLOAD_INTEGRATION_V1
+        const preparedFile =
+          await prepareInvoiceUpload(replacementInvoice);
+
+        formData.append("invoiceFile", preparedFile);
 
         requestOptions = {
           method: "PUT",

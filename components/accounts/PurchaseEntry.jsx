@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { prepareInvoiceUpload } from "../../lib/pdfOptimizer";
 import { ArrowLeft, Plus, Trash2, Upload, FileText, Save } from "lucide-react";
 
 export default function PurchaseEntry({
@@ -435,12 +436,16 @@ export default function PurchaseEntry({
     formData.append("vatAmount", String(vat));
     formData.append("grandTotal", String(grandTotal));
 
-    if (invoiceFile) {
-      formData.append("invoiceFile", invoiceFile);
-    }
-
     setIsSaving(true);
     try {
+      // CW_PDF_UPLOAD_INTEGRATION_V1
+      if (invoiceFile) {
+        const preparedFile =
+          await prepareInvoiceUpload(invoiceFile);
+
+        formData.append("invoiceFile", preparedFile);
+      }
+
       const response = await fetch("/api/purchases", {
         method: isEditing ? "PUT" : "POST",
         body: formData,
