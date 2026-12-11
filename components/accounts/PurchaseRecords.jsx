@@ -102,6 +102,31 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
     return date.toLocaleDateString("en-GB");
   };
 
+  // CW_PURCHASE_DUE_DATE_V1
+
+  const todayInSaudi = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Riyadh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+  const isCreditPurchase = purchase =>
+    String(purchase.payment_method || "")
+      .trim().toLowerCase() === "credit";
+
+  const isOverdue = purchase => {
+    const status = String(purchase.payment_status || "")
+      .trim().toLowerCase();
+
+    return (
+      isCreditPurchase(purchase) &&
+      Boolean(purchase.payment_due_date) &&
+      ["unpaid", "partial", "partially paid"].includes(status) &&
+      String(purchase.payment_due_date).slice(0, 10) < todayInSaudi
+    );
+  };
+
   const formatMonth = (value) => {
     if (!value) return "All Months";
 
@@ -333,7 +358,7 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
           {/* Records */}
           {!isLoading && !error && (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1050px] text-left">
+              <table className="w-full min-w-[1350px] text-left">
                 <thead className="bg-slate-50">
                   <tr className="border-b border-slate-200">
                     <th className="px-5 py-4 text-xs font-black uppercase tracking-wider text-slate-500">
@@ -370,6 +395,13 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
 
                     <th className="px-5 py-4 text-xs font-black uppercase tracking-wider text-slate-500">
                       Payment
+                    </th>
+                    <th className="px-5 py-4 text-xs font-black uppercase tracking-wider text-slate-500">
+                      Credit Period
+                    </th>
+
+                    <th className="px-5 py-4 text-xs font-black uppercase tracking-wider text-slate-500">
+                      Due Date
                     </th>
 
                     <th className="px-5 py-4 text-xs font-black uppercase tracking-wider text-slate-500">
@@ -435,6 +467,29 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
                           {purchase.payment_status || "-"}
                         </span>
                       </td>
+                      <td className="px-5 py-4 whitespace-nowrap text-sm font-semibold text-slate-700">
+                        {isCreditPurchase(purchase)
+                          ? purchase.credit_period_days
+                            ? `${purchase.credit_period_days} Days`
+                            : "Not Set"
+                          : "-"}
+                      </td>
+
+                      <td className="px-5 py-4 whitespace-nowrap">
+                        <p className={`text-sm font-bold ${
+                          isOverdue(purchase)
+                            ? "text-red-600"
+                            : "text-slate-700"
+                        }`}>
+                          {formatDate(purchase.payment_due_date)}
+                        </p>
+
+                        {isOverdue(purchase) && (
+                          <span className="mt-1 inline-flex rounded-full border border-red-200 bg-red-50 px-2 py-1 text-[10px] font-black uppercase text-red-700">
+                            Overdue
+                          </span>
+                        )}
+                      </td>
 
                       <td className="px-5 py-4">
                         <button
@@ -490,7 +545,7 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
                   {filteredPurchases.length === 0 && (
                     <tr>
                       <td
-                        colSpan="11"
+                        colSpan="13"
                         className="px-5 py-12 text-center text-sm font-bold text-slate-500"
                       >
                         No purchase records found for{" "}
@@ -600,6 +655,63 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
                   <p className="mt-1 text-sm font-black text-slate-900">
                     {selectedPurchase.vat_registration_number || "-"}
                   </p>
+                </div>
+              </section>
+
+                            {/* CW_PURCHASE_DUE_DATE_DETAILS_V1 */}
+
+              <section>
+                <h3 className="text-sm font-black uppercase tracking-wider text-slate-500">
+                  Payment Terms
+                </h3>
+
+                <div className="mt-3 grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-3">
+
+                  <div>
+                    <p className="text-xs font-bold text-slate-500">
+                      Payment Method
+                    </p>
+
+                    <p className="mt-1 text-sm font-black text-slate-900">
+                      {selectedPurchase.payment_method || "-"}
+                    </p>
+                  </div>
+
+                  {isCreditPurchase(selectedPurchase) && (
+                    <>
+                      <div>
+                        <p className="text-xs font-bold text-slate-500">
+                          Credit Period
+                        </p>
+
+                        <p className="mt-1 text-sm font-black text-slate-900">
+                          {selectedPurchase.credit_period_days
+                            ? `${selectedPurchase.credit_period_days} Days`
+                            : "Not Set"}
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-xs font-bold text-slate-500">
+                          Payment Due Date
+                        </p>
+
+                        <p className={`mt-1 text-sm font-black ${
+                          isOverdue(selectedPurchase)
+                            ? "text-red-600"
+                            : "text-slate-900"
+                        }`}>
+                          {formatDate(selectedPurchase.payment_due_date)}
+                        </p>
+
+                        {isOverdue(selectedPurchase) && (
+                          <p className="mt-1 text-xs font-bold text-red-600">
+                            Payment Overdue
+                          </p>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
               </section>
 

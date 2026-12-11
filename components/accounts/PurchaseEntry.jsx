@@ -76,11 +76,45 @@ export default function PurchaseEntry({
 
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useState(purchaseToEdit?.supplier_invoice_no || "");
   const [paymentMethod, setPaymentMethod] = useState(purchaseToEdit?.payment_method || "Credit");
+  // CW_PURCHASE_CREDIT_PERIOD_UI_V1
+
+  const creditPeriods = [15, 30, 45, 60, 75, 90];
+
+  const [creditPeriodDays, setCreditPeriodDays] = useState(
+    purchaseToEdit
+      ? String(purchaseToEdit.credit_period_days ?? "")
+      : "30"
+  );
+
+  const isCredit = paymentMethod === "Credit";
+
+  const paymentDueDate = (() => {
+    if (
+      !isCredit ||
+      !purchaseDate ||
+      !creditPeriods.includes(Number(creditPeriodDays))
+    ) return "";
+
+    const date = new Date(`${purchaseDate}T00:00:00Z`);
+
+    if (Number.isNaN(date.getTime())) return "";
+
+    date.setUTCDate(
+      date.getUTCDate() + Number(creditPeriodDays)
+    );
+
+    return date.toISOString().slice(0, 10);
+  })();
+
   const paymentStatus = "Unpaid";
   const [vatRegistrationNumber, setVatRegistrationNumber] = useState(purchaseToEdit?.vat_registration_number || "");
   const [invoiceFile, setInvoiceFile] = useState(null);
 
   // PURCHASE_ADDITIONAL_DISCOUNT_V1
+  // CW_PURCHASE_DISCOUNT_MODE_V1
+
+  const [additionalDiscountMode, setAdditionalDiscountMode] =
+    useState("fixed");
   const [additionalDiscount, setAdditionalDiscount] = useState(String(purchaseToEdit?.additional_discount || 0));
 
   const [items, setItems] = useState(() => {
@@ -91,6 +125,7 @@ export default function PurchaseEntry({
         quantity: Number(item.quantity),
         unitPrice: Number(item.unit_price),
         discount: Number(item.discount || 0),
+        discountMode: "fixed",
       }));
     }
 
@@ -100,6 +135,7 @@ export default function PurchaseEntry({
       quantity: 1,
       unitPrice: "",
       discount: 0,
+      discountMode: "fixed",
     }];
   });
 
@@ -112,6 +148,7 @@ export default function PurchaseEntry({
         quantity: 1,
         unitPrice: "",
         discount: 0,
+      discountMode: "fixed",
       },
     ]);
   };
@@ -137,10 +174,24 @@ export default function PurchaseEntry({
   const roundMoney = (value) =>
     Math.round((value + Number.EPSILON) * 100) / 100;
 
+  const calculateDiscountAmount = (item) => {
+    const gross =
+      numberValue(item.quantity) *
+      numberValue(item.unitPrice);
+
+    const value = numberValue(item.discount);
+
+    return roundMoney(
+      item.discountMode === "percent"
+        ? gross * value / 100
+        : value
+    );
+  };
+
   const calculateItemAmounts = (item) => {
     const quantity = numberValue(item.quantity);
     const unitPrice = numberValue(item.unitPrice);
-    const discount = numberValue(item.discount);
+    const discount = calculateDiscountAmount(item);
 
     if (item.calculationMode === "total") {
       const total = roundMoney(numberValue(item.totalInput));
@@ -178,18 +229,31 @@ export default function PurchaseEntry({
           updated.calculationMode = "unit";
         }
 
+        if (field === "discountMode") {
+          updated.discount = 0;
+        }
+
         if (
           updated.calculationMode === "total" &&
-          ["totalInput", "quantity", "discount"].includes(field)
+          ["totalInput", "quantity", "discount", "discountMode"].includes(field)
         ) {
           const quantity = numberValue(updated.quantity);
-          const discount = numberValue(updated.discount);
+          const value = numberValue(updated.discount);
           const { net } = calculateItemAmounts(updated);
 
-          updated.unitPrice =
-            quantity > 0
-              ? Number(((net + discount) / quantity).toFixed(8))
-              : "";
+          if (updated.discountMode === "percent") {
+            updated.unitPrice =
+              quantity > 0 && value < 100
+                ? Number(
+                    (net / (1 - value / 100) / quantity).toFixed(8)
+                  )
+                : "";
+          } else {
+            updated.unitPrice =
+              quantity > 0
+                ? Number(((net + value) / quantity).toFixed(8))
+                : "";
+          }
         }
 
         return updated;
@@ -212,7 +276,12 @@ export default function PurchaseEntry({
   );
 
   const appliedAdditionalDiscount = roundMoney(
-    Math.min(subtotal, numberValue(additionalDiscount))
+    Math.min(
+      subtotal,
+      additionalDiscountMode === "percent"
+        ? subtotal * numberValue(additionalDiscount) / 100
+        : numberValue(additionalDiscount)
+    )
   );
 
   const subtotalAfterDiscount = roundMoney(
@@ -273,6 +342,16 @@ export default function PurchaseEntry({
         !Number.isFinite(Number(item.discount)) ||
         Number(item.discount) < 0 ||
         (
+          item.discountMode === "percent" &&
+          (
+            Number(item.discount) > 100 ||
+            (
+              item.calculationMode === "total" &&
+              Number(item.discount) === 100
+            )
+          )
+        ) ||
+        (
           item.calculationMode === "total" &&
           (
             item.totalInput === "" ||
@@ -280,7 +359,7 @@ export default function PurchaseEntry({
             Number(item.totalInput) < 0
           )
         ) ||
-        numberValue(item.discount) >
+        calculateDiscountAmount(item) >
           numberValue(item.quantity) *
           numberValue(item.unitPrice) + 0.000001
       )
@@ -292,13 +371,22 @@ export default function PurchaseEntry({
     if (
       !Number.isFinite(Number(additionalDiscount)) ||
       Number(additionalDiscount) < 0 ||
-      Number(additionalDiscount) > subtotal
+      Number(additionalDiscount) >
+        (additionalDiscountMode === "percent" ? 100 : subtotal)
     ) {
-      alert("Additional discount must be between zero and subtotal.");
+      alert("Additional discount exceeds the allowed amount or percentage.");
       return;
     }
 
     const purchaseNo = purchaseToEdit?.purchase_no || `PUR-${purchaseDate.replaceAll("-", "")}-${supplierInvoiceNo || "ENTRY"}`;
+
+    if (
+      isCredit &&
+      !creditPeriods.includes(Number(creditPeriodDays))
+    ) {
+      alert("Please select a valid credit period.");
+      return;
+    }
 
     const formData = new FormData();
 
@@ -313,6 +401,13 @@ export default function PurchaseEntry({
     formData.append("supplierInvoiceNo", supplierInvoiceNo);
     formData.append("vatRegistrationNumber", vatRegistrationNumber);
     formData.append("paymentMethod", paymentMethod);
+
+    if (isCredit) {
+      formData.append(
+        "creditPeriodDays",
+        creditPeriodDays
+      );
+    }
     formData.append("paymentStatus", paymentStatus);
 
     formData.append(
@@ -322,7 +417,7 @@ export default function PurchaseEntry({
           item: item.item,
           quantity: Number(item.quantity) || 1,
           unitPrice: Number(item.unitPrice) || 0,
-          discount: Number(item.discount) || 0,
+          discount: calculateDiscountAmount(item),
           total: calculateItemTotal(item),
         })),
       ),
@@ -578,6 +673,44 @@ export default function PurchaseEntry({
               </select>
             </div>
 
+                        {/* CW_PURCHASE_CREDIT_PERIOD_UI_V1 */}
+
+            {isCredit && (
+              <div>
+                <label className="mb-2 block text-sm font-bold text-slate-700">
+                  Credit Period
+                </label>
+
+                <select
+                  value={creditPeriodDays}
+                  onChange={(event) =>
+                    setCreditPeriodDays(event.target.value)
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 outline-none focus:border-blue-500"
+                >
+                  <option value="">Select Credit Period</option>
+
+                  {creditPeriods.map(days => (
+                    <option key={days} value={days}>
+                      {days} Days
+                    </option>
+                  ))}
+                </select>
+
+                {paymentDueDate && (
+                  <div className="mt-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2">
+                    <p className="text-xs font-semibold text-blue-600">
+                      Payment Due Date
+                    </p>
+
+                    <p className="mt-1 text-sm font-black text-blue-800">
+                      {paymentDueDate.split("-").reverse().join("/")}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Payment Status */}
             <div>
               <label className="mb-2 block text-sm font-bold text-slate-700">
@@ -799,10 +932,38 @@ export default function PurchaseEntry({
                     </td>
 
                     <td className="px-5 py-4">
-                      <input
+                                            <div className="mb-2 flex items-center gap-3 whitespace-nowrap text-xs font-semibold text-slate-600">
+                        <label className="flex cursor-pointer items-center gap-1">
+                          <input
+                            type="radio"
+                            name={`discount-mode-${item.id}`}
+                            checked={item.discountMode !== "percent"}
+                            onChange={() =>
+                              updateItem(item.id, "discountMode", "fixed")
+                            }
+                            className="h-3.5 w-3.5 accent-blue-600"
+                          />
+                          SAR
+                        </label>
+
+                        <label className="flex cursor-pointer items-center gap-1">
+                          <input
+                            type="radio"
+                            name={`discount-mode-${item.id}`}
+                            checked={item.discountMode === "percent"}
+                            onChange={() =>
+                              updateItem(item.id, "discountMode", "percent")
+                            }
+                            className="h-3.5 w-3.5 accent-blue-600"
+                          />
+                          %
+                        </label>
+                      </div>
+<input
                         type="number"
                         min="0"
                         step="0.01"
+                        max={item.discountMode === "percent" ? 100 : undefined}
                         value={item.discount}
                         onChange={(event) =>
                           updateItem(item.id, "discount", event.target.value)
@@ -820,6 +981,11 @@ export default function PurchaseEntry({
                           focus:border-blue-500
                         "
                       />
+                      {item.discountMode === "percent" && (
+                        <p className="mt-1 text-xs font-semibold text-blue-600">
+                          SAR {calculateDiscountAmount(item).toFixed(2)}
+                        </p>
+                      )}
                     </td>
 
                     <td className="px-5 py-4 text-right text-sm font-bold text-slate-700">
@@ -965,10 +1131,40 @@ export default function PurchaseEntry({
                   Additional Discount
                 </span>
 
-                <input
+                                <div className="flex flex-col items-end gap-2">
+                  <div className="flex items-center gap-3 text-xs font-semibold text-slate-600">
+                    <label className="flex cursor-pointer items-center gap-1">
+                      <input
+                        type="radio"
+                        name="additional-discount-mode"
+                        checked={additionalDiscountMode === "fixed"}
+                        onChange={() => {
+                          setAdditionalDiscountMode("fixed");
+                          setAdditionalDiscount("0");
+                        }}
+                        className="h-3.5 w-3.5 accent-blue-600"
+                      />
+                      SAR
+                    </label>
+
+                    <label className="flex cursor-pointer items-center gap-1">
+                      <input
+                        type="radio"
+                        name="additional-discount-mode"
+                        checked={additionalDiscountMode === "percent"}
+                        onChange={() => {
+                          setAdditionalDiscountMode("percent");
+                          setAdditionalDiscount("0");
+                        }}
+                        className="h-3.5 w-3.5 accent-blue-600"
+                      />
+                      %
+                    </label>
+                  </div>
+<input
                   type="number"
                   min="0"
-                  max={subtotal}
+                  max={additionalDiscountMode === "percent" ? 100 : subtotal}
                   step="0.01"
                   value={additionalDiscount}
                   onChange={(event) =>
@@ -977,6 +1173,12 @@ export default function PurchaseEntry({
                   onFocus={(event) => event.target.select()}
                   className="w-32 rounded-lg border border-slate-200 bg-white px-3 py-2 text-right text-sm font-bold text-slate-800 outline-none focus:border-blue-500"
                 />
+                  {additionalDiscountMode === "percent" && (
+                    <p className="text-xs font-semibold text-blue-600">
+                      SAR {appliedAdditionalDiscount.toFixed(2)}
+                    </p>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center justify-between">

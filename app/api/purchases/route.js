@@ -78,6 +78,22 @@ export async function GET() {
   }
 }
 
+ // CW_PURCHASE_CREDIT_PERIOD_API_V1
+
+function readCreditPeriod(formData, paymentMethod) {
+  if (paymentMethod !== "Credit") return null;
+
+  const value = String(
+    formData.get("creditPeriodDays") || ""
+  ).trim();
+
+  if (!["15", "30", "45", "60", "75", "90"].includes(value)) {
+    return undefined;
+  }
+
+  return Number(value);
+}
+
 export async function POST(request) {
   const accessDenied = await requirePurchaseAccess(request);
   if (accessDenied) return accessDenied;
@@ -123,6 +139,19 @@ export async function POST(request) {
       .filter(Boolean).join(" ");
     const supplierInvoiceNo = formData.get("supplierInvoiceNo");
     const paymentMethod = formData.get("paymentMethod");
+
+    const creditPeriodDays = readCreditPeriod(
+      formData,
+      paymentMethod
+    );
+
+    if (creditPeriodDays === undefined) {
+      return Response.json(
+        { error: "Please select a valid credit period." },
+        { status: 400 }
+      );
+    }
+
     const paymentStatus = formData.get("paymentStatus");
     const vatRegistrationNumber = partner.customer_vat || null;
     const itemsJson = formData.get("items");
@@ -345,6 +374,7 @@ export async function POST(request) {
       supplier,
       supplier_invoice_no: supplierInvoiceNo || null,
       payment_method: paymentMethod || "Credit",
+      credit_period_days: creditPeriodDays,
       payment_status: "Unpaid",
       vat_registration_number: vatRegistrationNumber || null,
       subtotal: Number(subtotal) || 0,
@@ -454,6 +484,19 @@ export async function PUT(request) {
     const supplier = read("supplier");
     const purchaseDate = read("purchaseDate");
     const paymentMethod = read("paymentMethod");
+
+    const creditPeriodDays = readCreditPeriod(
+      formData,
+      paymentMethod
+    );
+
+    if (creditPeriodDays === undefined) {
+      return Response.json(
+        { error: "Please select a valid credit period." },
+        { status: 400 }
+      );
+    }
+
     const paymentStatus = read("paymentStatus");
 
     if (!supplier || !purchaseDate || !paymentMethod) {
@@ -520,6 +563,7 @@ export async function PUT(request) {
       supplier,
       supplier_invoice_no: read("supplierInvoiceNo") || null,
       payment_method: paymentMethod,
+      credit_period_days: creditPeriodDays,
       payment_status: paymentStatus,
       vat_registration_number:
         read("vatRegistrationNumber") || null,
