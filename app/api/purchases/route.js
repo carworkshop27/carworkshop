@@ -386,7 +386,8 @@ export async function POST(request) {
     };
 
     const purchaseItems = items.map(item => ({
-      item_name: item.item || item.itemName || "",
+      item_name: String(item.item || item.itemName || "").trim(),
+      description: String(item.description ?? "").trim() || null,
       quantity: Number(item.quantity),
       unit_price: Number(item.unitPrice),
       discount: Number(item.discount) || 0,
@@ -533,6 +534,7 @@ export async function PUT(request) {
 
     const items = rawItems.map((item) => ({
       item_name: String(item.item || "").trim(),
+      description: String(item.description ?? "").trim() || null,
       quantity: Number(item.quantity),
       unit_price: Number(item.unitPrice),
       discount: Number(item.discount || 0),

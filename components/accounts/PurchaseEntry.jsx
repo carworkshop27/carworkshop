@@ -123,6 +123,7 @@ export default function PurchaseEntry({
       return purchaseToEdit.purchase_items.map((item, index) => ({
         id: item.id || `item-${index + 1}`,
         item: item.item_name || "",
+        description: item.description || "",
         quantity: Number(item.quantity),
         unitPrice: Number(item.unit_price),
         discount: Number(item.discount || 0),
@@ -133,6 +134,7 @@ export default function PurchaseEntry({
     return [{
       id: "item-1",
       item: "",
+        description: "",
       quantity: 1,
       unitPrice: "",
       discount: 0,
@@ -146,6 +148,7 @@ export default function PurchaseEntry({
       {
         id: `item-${current.length + 1}-${Math.random().toString(36).slice(2)}`,
         item: "",
+        description: "",
         quantity: 1,
         unitPrice: "",
         discount: 0,
@@ -172,8 +175,11 @@ export default function PurchaseEntry({
     return Number.isFinite(number) ? Math.max(0, number) : 0;
   };
 
+  // CW_PURCHASE_ROUNDING_V2
   const roundMoney = (value) =>
-    Math.round((value + Number.EPSILON) * 100) / 100;
+    Math.round(
+      (value + Number.EPSILON * Math.max(1, Math.abs(value))) * 100
+    ) / 100;
 
   const calculateDiscountAmount = (item) => {
     const gross =
@@ -197,9 +203,13 @@ export default function PurchaseEntry({
     if (item.calculationMode === "total") {
       const total = roundMoney(numberValue(item.totalInput));
       const net = roundMoney(total / (1 + VAT_RATE));
-      const vat = roundMoney(total - net);
+      const vat = roundMoney(net * VAT_RATE);
 
-      return { net, vat, total };
+      return {
+        net,
+        vat,
+        total: roundMoney(net + vat)
+      };
     }
 
     const net = roundMoney(
@@ -329,7 +339,7 @@ export default function PurchaseEntry({
     }
 
     if (items.some((item) => !item.item.trim())) {
-      alert("Please enter the item / part name for all purchase items.");
+      alert("Please enter the part number for all purchase items.");
       return;
     }
 
@@ -379,6 +389,31 @@ export default function PurchaseEntry({
       return;
     }
 
+    // Reject totals that cannot reconcile with the database.
+    for (const [index, item] of items.entries()) {
+      const amounts = calculateItemAmounts(item);
+
+      const expectedNet = roundMoney(
+        numberValue(item.quantity) *
+        numberValue(item.unitPrice) -
+        calculateDiscountAmount(item)
+      );
+
+      if (
+        expectedNet !== amounts.net ||
+        (
+          item.calculationMode === "total" &&
+          roundMoney(numberValue(item.totalInput)) !== amounts.total
+        )
+      ) {
+        alert(
+          `Item ${index + 1}: Amounts do not reconcile. ` +
+          `Please check unit price, quantity, discount and total with VAT.`
+        );
+        return;
+      }
+    }
+
     const purchaseNo = purchaseToEdit?.purchase_no || `PUR-${purchaseDate.replaceAll("-", "")}-${supplierInvoiceNo || "ENTRY"}`;
 
     if (
@@ -416,6 +451,7 @@ export default function PurchaseEntry({
       JSON.stringify(
         items.map((item) => ({
           item: item.item,
+          description: (item.description || "").trim(),
           quantity: Number(item.quantity) || 1,
           unitPrice: Number(item.unitPrice) || 0,
           discount: calculateDiscountAmount(item),
@@ -822,7 +858,7 @@ export default function PurchaseEntry({
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1050px]">
+            <table className="w-full min-w-[1450px]">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50">
                   <th className="px-5 py-4 text-left text-xs font-black uppercase tracking-wide text-slate-600">
@@ -830,11 +866,10 @@ export default function PurchaseEntry({
                   </th>
 
                   <th className="px-5 py-4 text-left text-xs font-black uppercase tracking-wide text-slate-600">
-                    Item / Part
+                    Part Number
                   </th>
-
                   <th className="px-5 py-4 text-left text-xs font-black uppercase tracking-wide text-slate-600">
-                    Quantity
+                    Description
                   </th>
 
                   <th className="px-5 py-4 text-left text-xs font-black uppercase tracking-wide text-slate-600">
@@ -842,15 +877,22 @@ export default function PurchaseEntry({
                   </th>
 
                   <th className="px-5 py-4 text-left text-xs font-black uppercase tracking-wide text-slate-600">
+                    Quantity
+                  </th>
+
+                  <th className="px-5 py-4 text-left text-xs font-black uppercase tracking-wide text-slate-600">
                     Discount
                   </th>
 
                   <th className="px-5 py-4 text-right text-xs font-black uppercase tracking-wide text-slate-600">
-                    VAT 15%
+                    Taxable Amount
+                  </th>
+                  <th className="px-5 py-4 text-right text-xs font-black uppercase tracking-wide text-slate-600">
+                    VAT Amount
                   </th>
 
                   <th className="px-5 py-4 text-right text-xs font-black uppercase tracking-wide text-slate-600">
-                    Total
+                    Total with VAT
                   </th>
 
                   <th className="px-5 py-4 text-center text-xs font-black uppercase tracking-wide text-slate-600">
@@ -876,7 +918,7 @@ export default function PurchaseEntry({
                         onChange={(event) =>
                           updateItem(item.id, "item", event.target.value)
                         }
-                        placeholder="Part / material name"
+                        placeholder="Part Number"
                         className="
                           w-full
                           rounded-lg
@@ -892,16 +934,30 @@ export default function PurchaseEntry({
                       />
                     </td>
 
+                                        {/* CW_PURCHASE_DESCRIPTION_UI_V1 */}
                     <td className="px-5 py-4">
                       <input
-                        type="number"
-                        min="1"
-                        value={item.quantity}
+                        type="text"
+                        value={item.description || ""}
                         onChange={(event) =>
-                          updateItem(item.id, "quantity", event.target.value)
+                          updateItem(item.id, "description", event.target.value)
                         }
+                        placeholder="Description (optional)"
+                        className="w-64 rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
+                      />
+                    </td>
+<td className="px-5 py-4">
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={item.unitPrice}
+                        onChange={(event) =>
+                          updateItem(item.id, "unitPrice", event.target.value)
+                        }
+                        placeholder="0.00"
                         className="
-                          w-24
+                          w-32
                           rounded-lg
                           border
                           border-slate-200
@@ -918,15 +974,14 @@ export default function PurchaseEntry({
                     <td className="px-5 py-4">
                       <input
                         type="number"
-                        min="0"
-                        step="any"
-                        value={item.unitPrice}
+                        min="0.01"
+                        step="0.01"
+                        value={item.quantity}
                         onChange={(event) =>
-                          updateItem(item.id, "unitPrice", event.target.value)
+                          updateItem(item.id, "quantity", event.target.value)
                         }
-                        placeholder="0.00"
                         className="
-                          w-32
+                          w-24
                           rounded-lg
                           border
                           border-slate-200
@@ -995,6 +1050,10 @@ export default function PurchaseEntry({
                           SAR {calculateDiscountAmount(item).toFixed(2)}
                         </p>
                       )}
+                    </td>
+
+                    <td className="px-5 py-4 text-right text-sm font-bold text-slate-700">
+                      {calculateItemAmounts(item).net.toFixed(2)}
                     </td>
 
                     <td className="px-5 py-4 text-right text-sm font-bold text-slate-700">

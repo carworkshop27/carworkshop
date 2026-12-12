@@ -579,7 +579,7 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
           <div
             className="
               w-full
-              max-w-3xl
+              max-w-7xl
               max-h-[90vh]
               overflow-y-auto
               rounded-2xl
@@ -738,19 +738,28 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
                           #
                         </th>
                         <th className="px-4 py-3 text-xs font-black uppercase text-slate-500">
-                          Item / Part
+                          Part Number
                         </th>
-                        <th className="px-4 py-3 text-right text-xs font-black uppercase text-slate-500">
-                          Qty
+                        <th className="px-4 py-3 text-xs font-black uppercase text-slate-500">
+                          Description
                         </th>
                         <th className="px-4 py-3 text-right text-xs font-black uppercase text-slate-500">
                           Unit Price
                         </th>
                         <th className="px-4 py-3 text-right text-xs font-black uppercase text-slate-500">
+                          Qty
+                        </th>
+                        <th className="px-4 py-3 text-right text-xs font-black uppercase text-slate-500">
                           Discount
                         </th>
                         <th className="px-4 py-3 text-right text-xs font-black uppercase text-slate-500">
-                          Total
+                          Taxable Amount
+                        </th>
+                        <th className="px-4 py-3 text-right text-xs font-black uppercase text-slate-500">
+                          VAT Amount
+                        </th>
+                        <th className="px-4 py-3 text-right text-xs font-black uppercase text-slate-500">
+                          Total with VAT
                         </th>
                       </tr>
                     </thead>
@@ -766,13 +775,16 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
                             <td className="px-4 py-3 text-sm font-black text-slate-900">
                               {item.item_name || "-"}
                             </td>
-
-                            <td className="px-4 py-3 text-right text-sm font-bold text-slate-700">
-                              {item.quantity}
+                            <td className="px-4 py-3 text-sm text-slate-700">
+                              {item.description || "-"}
                             </td>
 
                             <td className="px-4 py-3 text-right text-sm font-bold text-slate-700">
                               {formatCurrency(item.unit_price)}
+                            </td>
+
+                            <td className="px-4 py-3 text-right text-sm font-bold text-slate-700">
+                              {item.quantity}
                             </td>
 
                             <td className="px-4 py-3 text-right text-sm font-bold text-slate-700">
@@ -781,6 +793,17 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
 
                             <td className="px-4 py-3 text-right text-sm font-black text-slate-900">
                               {formatCurrency(item.line_total)}
+                            </td>
+                            <td className="px-4 py-3 text-right text-sm font-bold text-slate-700">
+                              {formatCurrency(
+                                Math.round(Number(item.line_total || 0) * 15) / 100
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-right text-sm font-black text-blue-700">
+                              {formatCurrency(
+                                Number(item.line_total || 0) +
+                                Math.round(Number(item.line_total || 0) * 15) / 100
+                              )}
                             </td>
                           </tr>
                         ),
