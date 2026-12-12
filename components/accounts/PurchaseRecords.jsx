@@ -18,6 +18,51 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedMonth, setSelectedMonth] = useState("all");
+
+  // CW_PURCHASE_SEARCH_V1
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  const emptyFilters = {
+    search: "",
+    dateFrom: "",
+    dateTo: "",
+    supplier: "",
+    purchaseNo: "",
+    invoiceNo: "",
+    amountFrom: "",
+    amountTo: "",
+    paymentStatus: "",
+    paymentMethod: "",
+    partNumber: "",
+    description: "",
+  };
+
+  const [filters, setFilters] = useState(emptyFilters);
+
+  const updateFilter = (name, value) => {
+    setFilters(previous => ({
+      ...previous,
+      [name]: value,
+    }));
+
+    if (name === "dateFrom" || name === "dateTo") {
+      setSelectedMonth("all");
+    }
+  };
+
+  const resetFilters = () => {
+    setFilters(emptyFilters);
+    setSelectedMonth("all");
+  };
+
+  const normalize = value =>
+    String(value ?? "").trim().toLowerCase();
+
+  const contains = (value, search) =>
+    normalize(value).includes(normalize(search));
+
+  const filterClass =
+    "w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
   const [selectedPurchase, setSelectedPurchase] = useState(null);
 
   const loadPurchases = async () => {
@@ -62,31 +107,9 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
     return [...new Set(months)].sort().reverse();
   }, [purchases]);
 
-  const filteredPurchases = useMemo(() => {
-    if (selectedMonth === "all") {
-      return purchases;
-    }
 
-    return purchases.filter(
-      (purchase) =>
-        String(purchase.purchase_date || "").slice(0, 7) === selectedMonth,
-    );
-  }, [purchases, selectedMonth]);
 
-  const totals = useMemo(() => {
-    return filteredPurchases.reduce(
-      (summary, purchase) => ({
-        subtotal: summary.subtotal + Number(purchase.subtotal || 0),
-        vat: summary.vat + Number(purchase.vat_amount || 0),
-        grandTotal: summary.grandTotal + Number(purchase.grand_total || 0),
-      }),
-      {
-        subtotal: 0,
-        vat: 0,
-        grandTotal: 0,
-      },
-    );
-  }, [filteredPurchases]);
+
 
   const formatCurrency = (value) => `⃁${Number(value || 0).toFixed(2)}`;
 
@@ -126,6 +149,147 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
       String(purchase.payment_due_date).slice(0, 10) < todayInSaudi
     );
   };
+
+  const availableSuppliers = useMemo(() =>
+    [...new Set(
+      purchases.map(p => String(p.supplier || "").trim())
+        .filter(Boolean)
+    )].sort((a, b) => a.localeCompare(b)),
+    [purchases]
+  );
+
+  const availablePaymentMethods = useMemo(() =>
+    [...new Set(
+      purchases.map(p => String(p.payment_method || "").trim())
+        .filter(Boolean)
+    )].sort(),
+    [purchases]
+  );
+
+  const invalidDateRange =
+    filters.dateFrom &&
+    filters.dateTo &&
+    filters.dateFrom > filters.dateTo;
+
+  const invalidAmountRange =
+    (filters.amountFrom !== "" && Number(filters.amountFrom) < 0) ||
+    (filters.amountTo !== "" && Number(filters.amountTo) < 0) ||
+    (
+      filters.amountFrom !== "" &&
+      filters.amountTo !== "" &&
+      Number(filters.amountFrom) > Number(filters.amountTo)
+    );
+
+  const filteredPurchases = purchases.filter(purchase => {
+    if (invalidDateRange || invalidAmountRange) return false;
+
+    const date = String(purchase.purchase_date || "").slice(0, 10);
+    const amount = Number(purchase.grand_total || 0);
+    const items = purchase.purchase_items || [];
+
+    if (
+      selectedMonth !== "all" &&
+      date.slice(0, 7) !== selectedMonth
+    ) return false;
+
+    if (filters.dateFrom && (!date || date < filters.dateFrom))
+      return false;
+
+    if (filters.dateTo && (!date || date > filters.dateTo))
+      return false;
+
+    if (
+      filters.supplier &&
+      normalize(purchase.supplier) !== normalize(filters.supplier)
+    ) return false;
+
+    if (!contains(purchase.purchase_no, filters.purchaseNo))
+      return false;
+
+    if (!contains(purchase.supplier_invoice_no, filters.invoiceNo))
+      return false;
+
+    if (
+      filters.amountFrom !== "" &&
+      amount < Number(filters.amountFrom)
+    ) return false;
+
+    if (
+      filters.amountTo !== "" &&
+      amount > Number(filters.amountTo)
+    ) return false;
+
+    if (
+      filters.paymentMethod &&
+      normalize(purchase.payment_method) !==
+        normalize(filters.paymentMethod)
+    ) return false;
+
+    const status = normalize(purchase.payment_status);
+
+    if (filters.paymentStatus === "overdue") {
+      if (!isOverdue(purchase)) return false;
+    } else if (filters.paymentStatus === "partial") {
+      if (!["partial", "partially paid"].includes(status))
+        return false;
+    } else if (
+      filters.paymentStatus &&
+      status !== filters.paymentStatus
+    ) return false;
+
+    if (filters.partNumber || filters.description) {
+      if (!items.some(item =>
+        contains(item.item_name, filters.partNumber) &&
+        contains(item.description, filters.description)
+      )) return false;
+    }
+
+    if (filters.search.trim()) {
+      const searchable = [
+        purchase.purchase_no,
+        purchase.supplier_invoice_no,
+        purchase.supplier,
+        purchase.purchase_date,
+        formatDate(purchase.purchase_date),
+        purchase.vat_registration_number,
+        purchase.payment_status,
+        purchase.payment_method,
+        Number(purchase.subtotal || 0).toFixed(2),
+        Number(purchase.vat_amount || 0).toFixed(2),
+        Number(purchase.grand_total || 0).toFixed(2),
+        ...items.flatMap(item => [
+          item.item_name,
+          item.description,
+        ]),
+      ].map(normalize).join(" ");
+
+      const words = normalize(filters.search).split(/\s+/);
+
+      if (!words.every(word => searchable.includes(word)))
+        return false;
+    }
+
+    return true;
+  });
+
+  const activeFilterCount =
+    Object.values(filters).filter(value => value !== "").length +
+    (selectedMonth !== "all" ? 1 : 0);
+
+  const totals = useMemo(() => {
+    return filteredPurchases.reduce(
+      (summary, purchase) => ({
+        subtotal: summary.subtotal + Number(purchase.subtotal || 0),
+        vat: summary.vat + Number(purchase.vat_amount || 0),
+        grandTotal: summary.grandTotal + Number(purchase.grand_total || 0),
+      }),
+      {
+        subtotal: 0,
+        vat: 0,
+        grandTotal: 0,
+      },
+    );
+  }, [filteredPurchases]);
 
   const formatMonth = (value) => {
     if (!value) return "All Months";
@@ -228,7 +392,14 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
             <div className="flex items-center gap-2">
               <select
                 value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
+                onChange={(e) => {
+                  setSelectedMonth(e.target.value);
+                  setFilters(previous => ({
+                    ...previous,
+                    dateFrom: "",
+                    dateTo: "",
+                  }));
+                }}
                 className="
                   rounded-xl
                   border
@@ -284,6 +455,207 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
               </button>
             </div>
           </div>
+
+          {/* CW_PURCHASE_SEARCH_PANEL_V1 */}
+          <section className="border-b border-slate-200 bg-slate-50/70 p-4 sm:p-6">
+
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">
+                  Purchase Search &amp; Filters
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  Search by date, supplier, invoice or amount.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Reset Filters
+                {activeFilterCount > 0 && ` (${activeFilterCount})`}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+
+              <label className="block md:col-span-2">
+                <span className="mb-1 block text-xs font-bold text-slate-600">
+                  Universal Search
+                </span>
+                <input
+                  type="search"
+                  value={filters.search}
+                  onChange={e => updateFilter("search", e.target.value)}
+                  placeholder="Purchase no, invoice, supplier, part number..."
+                  className={filterClass}
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block text-xs font-bold text-slate-600">
+                  Date From
+                </span>
+                <input
+                  type="date"
+                  value={filters.dateFrom}
+                  onChange={e => updateFilter("dateFrom", e.target.value)}
+                  className={filterClass}
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block text-xs font-bold text-slate-600">
+                  Date To
+                </span>
+                <input
+                  type="date"
+                  value={filters.dateTo}
+                  onChange={e => updateFilter("dateTo", e.target.value)}
+                  className={filterClass}
+                />
+              </label>
+
+              <label className="block md:col-span-2">
+                <span className="mb-1 block text-xs font-bold text-slate-600">
+                  Supplier / Company
+                </span>
+                <select
+                  value={filters.supplier}
+                  onChange={e => updateFilter("supplier", e.target.value)}
+                  className={filterClass}
+                >
+                  <option value="">All Suppliers</option>
+                  {availableSuppliers.map(supplier => (
+                    <option key={supplier} value={supplier}>
+                      {supplier}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block text-xs font-bold text-slate-600">
+                  Amount From (SAR)
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={filters.amountFrom}
+                  onChange={e => updateFilter("amountFrom", e.target.value)}
+                  placeholder="Minimum"
+                  className={filterClass}
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block text-xs font-bold text-slate-600">
+                  Amount To (SAR)
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={filters.amountTo}
+                  onChange={e => updateFilter("amountTo", e.target.value)}
+                  placeholder="Maximum"
+                  className={filterClass}
+                />
+              </label>
+            </div>
+
+            {showAdvanced && (
+              <div className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 md:grid-cols-2 xl:grid-cols-4">
+
+                {[
+                  ["purchaseNo", "Purchase Number"],
+                  ["invoiceNo", "Supplier Invoice Number"],
+                  ["partNumber", "Part Number"],
+                  ["description", "Item Description"],
+                ].map(([name, label]) => (
+                  <label key={name} className="block">
+                    <span className="mb-1 block text-xs font-bold text-slate-600">
+                      {label}
+                    </span>
+                    <input
+                      type="search"
+                      value={filters[name]}
+                      onChange={e => updateFilter(name, e.target.value)}
+                      placeholder={label}
+                      className={filterClass}
+                    />
+                  </label>
+                ))}
+
+                <label className="block">
+                  <span className="mb-1 block text-xs font-bold text-slate-600">
+                    Payment Status
+                  </span>
+                  <select
+                    value={filters.paymentStatus}
+                    onChange={e => updateFilter("paymentStatus", e.target.value)}
+                    className={filterClass}
+                  >
+                    <option value="">All Statuses</option>
+                    <option value="unpaid">Unpaid</option>
+                    <option value="partial">Partially Paid</option>
+                    <option value="paid">Paid</option>
+                    <option value="overdue">Overdue</option>
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="mb-1 block text-xs font-bold text-slate-600">
+                    Payment Method
+                  </span>
+                  <select
+                    value={filters.paymentMethod}
+                    onChange={e => updateFilter("paymentMethod", e.target.value)}
+                    className={filterClass}
+                  >
+                    <option value="">All Methods</option>
+                    {availablePaymentMethods.map(method => (
+                      <option key={method} value={method}>
+                        {method}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+
+            {(invalidDateRange || invalidAmountRange) && (
+              <p role="alert" className="mt-3 text-xs font-bold text-red-600">
+                {invalidDateRange
+                  ? "Date From cannot be after Date To."
+                  : "Please enter a valid amount range."}
+              </p>
+            )}
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+
+              <button
+                type="button"
+                aria-expanded={showAdvanced}
+                onClick={() => setShowAdvanced(previous => !previous)}
+                className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
+              >
+                {showAdvanced ? "- Hide Advanced Filters" : "+ Advanced Filters"}
+              </button>
+
+              <p className="text-sm font-bold text-slate-600">
+                Showing
+                <span className="mx-1 font-black text-blue-700">
+                  {filteredPurchases.length}
+                </span>
+                of {purchases.length} purchases
+              </p>
+
+            </div>
+          </section>
 
           {/* Summary */}
           <div className="grid grid-cols-1 gap-4 border-b border-slate-200 p-6 md:grid-cols-3">
@@ -548,11 +920,14 @@ export default function PurchaseRecords({ setActiveScreen, onEditPurchase }) {
                         colSpan="13"
                         className="px-5 py-12 text-center text-sm font-bold text-slate-500"
                       >
-                        No purchase records found for{" "}
-                        {selectedMonth === "all"
-                          ? "the selected period"
-                          : formatMonth(selectedMonth)}
-                        .
+                        No purchases match your search criteria.
+                        <button
+                          type="button"
+                          onClick={resetFilters}
+                          className="ml-2 font-bold text-blue-600 underline"
+                        >
+                          Reset Filters
+                        </button>
                       </td>
                     </tr>
                   )}
