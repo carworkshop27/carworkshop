@@ -36,7 +36,7 @@ export async function GET(request) {
 
       const { data, error } = await supabaseAdmin
         .from("jobs")
-        .select("id,customer_id,owner,phone,make,model,plate,intake_date,intake_time,approximate_cost,status,issue,intake_completed_at")
+        .select("id,customer_id,walk_in_customer_id,owner,phone,make,model,plate,intake_date,intake_time,approximate_cost,status,issue,intake_completed_at")
         .like("intake_source", "INTAKE:%")
         .order("intake_completed_at", { ascending: false })
         .order("id", { ascending: false })
@@ -231,18 +231,91 @@ export async function PUT(request) {
       return mutationError("Invalid comments.");
     }
 
-    const { data, error } = await supabaseAdmin.rpc(
-      "update_workshop_intake",
-      {
-        p_job_id: jobId,
-        p_customer_id: customerId,
-        p_make: normalizedMake,
-        p_model: normalizedModel,
-        p_plate: normalizedPlate,
-        p_approximate_cost: cost,
-        p_notes: notes || "",
-        p_intake_date: intakeDate
+    // CW_WALK_IN_INTAKE_UPDATE_V1
+
+    const { data: selectedCustomer, error: customerError } =
+      await supabaseAdmin
+        .from("crm_customers")
+        .select("id, is_walk_in")
+        .eq("id", customerId)
+        .maybeSingle();
+
+    if (customerError) {
+      return mutationError("Unable to verify customer.", 500);
+    }
+
+    if (!selectedCustomer) {
+      return mutationError("Customer not found.", 404);
+    }
+
+    const { data: currentJob, error: jobError } =
+      await supabaseAdmin
+        .from("jobs")
+        .select("id, customer_id, walk_in_customer_id")
+        .eq("id", jobId)
+        .maybeSingle();
+
+    if (jobError) {
+      return mutationError("Unable to verify Job Card.", 500);
+    }
+
+    if (!currentJob) {
+      return mutationError("Job Card not found.", 404);
+    }
+
+    const isWalkIn = selectedCustomer.is_walk_in === true;
+
+    if (currentJob.walk_in_customer_id && !isWalkIn) {
+      return mutationError(
+        "Conversion from Walk-in to registered customer is not permitted.",
+        409
+      );
+    }
+
+    const parameters = {
+      p_job_id: jobId,
+      p_make: normalizedMake,
+      p_model: normalizedModel,
+      p_plate: normalizedPlate,
+      p_approximate_cost: cost,
+      p_notes: notes || "",
+      p_intake_date: intakeDate
+    };
+
+    let rpcName = "update_workshop_intake";
+
+    if (isWalkIn) {
+      const phone =
+        typeof body.phone === "string" ? body.phone.trim() : "";
+
+      if (!phone || phone.length > 30) {
+        return mutationError(
+          "A valid Saudi mobile number is required for Walk-in Customer."
+        );
       }
+
+      const { data: mobile, error: mobileError } =
+        await supabaseAdmin.rpc(
+          "cw_normalize_walk_in_mobile",
+          { p_mobile: phone }
+        );
+
+      if (mobileError || !mobile) {
+        return mutationError(
+          "A valid Saudi mobile number is required for Walk-in Customer."
+        );
+      }
+
+      rpcName = "update_workshop_intake_walk_in";
+      parameters.p_mobile = mobile;
+
+    } else {
+      parameters.p_customer_id = customerId;
+    }
+
+    const { data, error } = await supabaseAdmin.rpc(
+      rpcName,
+      parameters
     );
 
     if (error) {

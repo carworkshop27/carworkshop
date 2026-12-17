@@ -60,6 +60,48 @@ export async function GET(request) {
     const invoiceId = params.get("invoiceId") || "";
     const customerId = params.get("customerId") || "";
 
+    // CW_WALK_IN_RECEIPTS_API_V1
+
+    const walkInCustomerId =
+      params.get("walkInCustomerId") || "";
+
+    const customerScope =
+      params.get("customerScope") || "";
+
+    const walkInMasterId =
+      "bec958fc-7dd7-4204-b187-d59ac9fca6e5";
+
+    if (
+      walkInCustomerId &&
+      !UUID.test(walkInCustomerId)
+    ) {
+      return json({
+        error: "Invalid Walk-in customer ID"
+      }, 400);
+    }
+
+    if (
+      customerScope &&
+      !["INDIVIDUAL", "HISTORICAL", "REGISTERED"]
+        .includes(customerScope)
+    ) {
+      return json({
+        error: "Invalid customer scope"
+      }, 400);
+    }
+
+    if (
+      walkInCustomerId &&
+      (
+        (customerId && customerId !== walkInMasterId) ||
+        (customerScope && customerScope !== "INDIVIDUAL")
+      )
+    ) {
+      return json({
+        error: "Invalid Walk-in customer selection"
+      }, 400);
+    }
+
     if (
       (invoiceId && !UUID.test(invoiceId)) ||
       (customerId && !UUID.test(customerId))
@@ -70,11 +112,21 @@ export async function GET(request) {
     if (!invoiceId) {
       const invoices = await readAll(() => {
         let query = supabaseAdmin
-          .from("cw_sales_invoice_adjusted_balances")
+          .from("cw_customer_receipt_invoice_details")
           .select("*");
 
         if (customerId) {
           query = query.eq("customer_id", customerId);
+        }
+
+        if (walkInCustomerId) {
+          query = query
+            .eq("customer_id", walkInMasterId)
+            .eq("walk_in_customer_id", walkInCustomerId);
+        }
+
+        if (customerScope) {
+          query = query.eq("customer_scope", customerScope);
         }
 
         return query
@@ -87,7 +139,7 @@ export async function GET(request) {
 
     const { data: invoice, error: invoiceError } =
       await supabaseAdmin
-        .from("cw_sales_invoice_adjusted_balances")
+        .from("cw_customer_receipt_invoice_details")
         .select("*")
         .eq("invoice_register_id", invoiceId)
         .maybeSingle();
@@ -98,6 +150,19 @@ export async function GET(request) {
 
     if (!invoice) {
       return json({ error: "Invoice not found" }, 404);
+    }
+
+    if (
+      (customerId &&
+        invoice.customer_id !== customerId) ||
+      (walkInCustomerId &&
+        invoice.walk_in_customer_id !== walkInCustomerId) ||
+      (customerScope &&
+        invoice.customer_scope !== customerScope)
+    ) {
+      return json({
+        error: "Invoice does not match selected customer"
+      }, 404);
     }
 
     const transactions = await readAll(() =>

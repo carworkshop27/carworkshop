@@ -171,7 +171,7 @@ export default function WorkshopIntake({
   const [customers, setCustomers] = useState([]);
   const [customerId, setCustomerId] = useState(initialRecord?.customer_id || "");
   const [customerName, setCustomerName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(initialRecord?.walk_in_customer_id ? initialRecord?.phone || "" : "");
 
   const [search, setSearch] = useState("");
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -259,6 +259,11 @@ export default function WorkshopIntake({
     (customer) => customer.id === customerId
   );
 
+  const isWalkIn =
+    customerType === "existing" &&
+    selectedCustomer?.is_walk_in === true;
+
+  // CW_WALK_IN_MOBILE_INPUT_V1
   const filteredCustomers = customers.filter((customer) => {
     const value = [
       customerLabel(customer),
@@ -338,6 +343,11 @@ export default function WorkshopIntake({
       return;
     }
 
+    if (isWalkIn && !phone.trim()) {
+      setError("A valid mobile number is required for Walk-in Customer.");
+      return;
+    }
+
     const payload = {
       make: make.trim(),
       model: model.trim(),
@@ -347,7 +357,7 @@ export default function WorkshopIntake({
       customerName:
         customerType === "new" ? customerName.trim() : "",
       phone:
-        customerType === "new" ? phone.trim() : "",
+        (customerType === "new" || isWalkIn) ? phone.trim() : "",
       plate: `${plateLetters.trim()} ${plateNumbers.trim()}`,
       approximateCost,
       notes: notes.trim(),
@@ -676,6 +686,9 @@ export default function WorkshopIntake({
                                 type="button"
                                 onClick={() => {
                                   setCustomerId(customer.id);
+                                  if (customer.id !== customerId) {
+                                    setPhone("");
+                                  }
                                   setDropdownOpen(false);
                                   setSearch("");
                                 }}
@@ -712,11 +725,18 @@ export default function WorkshopIntake({
 
                     </div>
 
-                    <Field label="Customer Mobile">
+                    <Field label="Customer Mobile" required={isWalkIn}>
                       <input
-                        readOnly
-                        value={selectedCustomer?.phone || ""}
-                        className={`${inputClass} bg-slate-50`}
+                        type="tel"
+                        readOnly={!isWalkIn}
+                        required={isWalkIn}
+                        maxLength={30}
+                        value={isWalkIn ? phone : selectedCustomer?.phone || ""}
+                        onChange={(e) => {
+                          if (isWalkIn) setPhone(e.target.value);
+                        }}
+                        placeholder={isWalkIn ? "05XXXXXXXX" : ""}
+                        className={`${inputClass} ${isWalkIn ? "bg-white" : "bg-slate-50"}`}
                       />
                     </Field>
 

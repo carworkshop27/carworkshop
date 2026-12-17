@@ -5,6 +5,28 @@ import { useEffect, useState } from "react";
 // CW_CUSTOMER_RECEIPTS_UI_V1
 // CW_ADJUSTED_CUSTOMER_RECEIPTS_UI_V1
 
+// CW_WALK_IN_RECEIPTS_UI_V1
+
+function searchableMobile(value) {
+  return String(value || "")
+    .replace(/[٠-٩]/g, digit => "٠١٢٣٤٥٦٧٨٩".indexOf(digit))
+    .replace(/[۰-۹]/g, digit => "۰۱۲۳۴۵۶۷۸۹".indexOf(digit))
+    .replace(/\D/g, "")
+    .replace(/^(00966|966|0)(?=5)/, "");
+}
+
+function customerLabel(row) {
+  if (row.customer_scope === "INDIVIDUAL") {
+    return `Walk-in Customer - ${row.walk_in_mobile}`;
+  }
+
+  if (row.customer_scope === "HISTORICAL") {
+    return "Walk-in Customer - Mobile not recorded";
+  }
+
+  return row.customer_name || "";
+}
+
 const today = () =>
   new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Riyadh",
@@ -110,6 +132,8 @@ function ReceiptFields({ value, onChange, disabled }) {
 export default function CustomerReceipts() {
   const [invoices, setInvoices] = useState([]);
   const [search, setSearch] = useState("");
+  const [customerScope, setCustomerScope] = useState("ALL");
+  const [walkInCustomerId, setWalkInCustomerId] = useState("");
   const [invoiceId, setInvoiceId] = useState("");
   const [detail, setDetail] = useState(null);
   const [receipt, setReceipt] = useState(emptyReceipt);
@@ -133,6 +157,8 @@ export default function CustomerReceipts() {
   }, []);
 
   async function selectInvoice(id) {
+    if (busy) return;
+
     setInvoiceId(id);
     setDetail(null);
     setError("");
@@ -161,8 +187,15 @@ export default function CustomerReceipts() {
   }
 
   async function submit(body, confirmation) {
-    if (busy || !invoiceId) return;
-    if (!window.confirm(confirmation)) return;
+    if (
+      busy ||
+      !invoiceId ||
+      detail?.invoice?.invoice_register_id !== invoiceId
+    ) return;
+
+    if (!window.confirm(
+      `${confirmation}\n\nInvoice: ${detail.invoice.invoice_number}\nCustomer: ${customerLabel(detail.invoice)}`
+    )) return;
 
     setBusy(true);
     setError("");
@@ -211,11 +244,58 @@ export default function CustomerReceipts() {
   const invoice = detail?.invoice;
   const transactions = detail?.transactions || [];
 
-  const filtered = invoices.filter(row =>
-    `${row.invoice_number} ${row.customer_name} ${row.adjusted_payment_status}`
-      .toLowerCase().includes(search.toLowerCase()) ||
-    row.invoice_register_id === invoiceId
+  const walkInProfiles = Array.from(
+    new Map(
+      invoices
+        .filter(row =>
+          row.customer_scope === "INDIVIDUAL" &&
+          row.walk_in_customer_id
+        )
+        .map(row => [
+          row.walk_in_customer_id,
+          row
+        ])
+    ).values()
+  ).sort((a, b) =>
+    String(a.walk_in_number).localeCompare(
+      String(b.walk_in_number)
+    )
   );
+
+  const query = search.trim().toLowerCase();
+
+  const mobileQuery = /^[+\d٠-٩۰-۹\s()-]+$/.test(query)
+    ? searchableMobile(query)
+    : "";
+
+  const filtered = invoices.filter(row => {
+    if (
+      customerScope !== "ALL" &&
+      (customerScope === "WALK_IN"
+        ? !["INDIVIDUAL", "HISTORICAL"].includes(row.customer_scope)
+        : row.customer_scope !== customerScope)
+    ) {
+      return false;
+    }
+
+    if (
+      walkInCustomerId &&
+      row.walk_in_customer_id !== walkInCustomerId
+    ) {
+      return false;
+    }
+
+    return (
+      `${row.invoice_number} ${customerLabel(row)} ${row.adjusted_payment_status}`
+        .toLowerCase().includes(query) ||
+      Boolean(
+        mobileQuery &&
+        searchableMobile(row.walk_in_mobile)
+          .includes(mobileQuery)
+      ) ||
+      row.invoice_register_id === invoiceId
+    );
+  });
 
   const reversed = new Set(
     transactions.map(row => row.reversal_of).filter(Boolean)
@@ -259,11 +339,57 @@ export default function CustomerReceipts() {
       )}
 
       <div className="grid gap-3 md:grid-cols-2">
+
+        <select
+          className={inputClass}
+          value={customerScope}
+          disabled={busy}
+          onChange={e => {
+            setCustomerScope(e.target.value);
+            setWalkInCustomerId("");
+            setSearch("");
+            selectInvoice("");
+          }}
+        >
+          <option value="ALL">All Customers</option>
+          <option value="REGISTERED">Registered Customers</option>
+          <option value="WALK_IN">Walk-in Customer</option>
+          {/* CW_SINGLE_WALK_IN_RECEIPTS_V2 */}
+        </select>
+
+        {customerScope === "WALK_IN" && (
+          <select
+            className={inputClass}
+            value={walkInCustomerId}
+            disabled={busy}
+            onChange={e => {
+              setWalkInCustomerId(e.target.value);
+              setSearch("");
+              selectInvoice("");
+            }}
+          >
+            <option value="">All Mobile Numbers</option>
+
+            {walkInProfiles.map(row => (
+              <option
+                key={row.walk_in_customer_id}
+                value={row.walk_in_customer_id}
+              >
+                {row.walk_in_mobile}
+              </option>
+            ))}
+          </select>
+        )}
+
         <input
           className={inputClass}
-          placeholder="Search invoice, customer or payment status"
+          placeholder="Search invoice, customer, WI number or mobile"
           value={search}
-          onChange={e => setSearch(e.target.value)}
+          disabled={busy}
+          onChange={e => {
+            setSearch(e.target.value);
+            selectInvoice("");
+          }}
         />
 
         <select
@@ -279,7 +405,7 @@ export default function CustomerReceipts() {
               key={row.invoice_register_id}
               value={row.invoice_register_id}
             >
-              {row.invoice_number} - {row.customer_name}
+              {row.invoice_number} - {customerLabel(row)}
               {" - "}{row.adjusted_payment_status}
             </option>
           ))}
@@ -300,7 +426,24 @@ export default function CustomerReceipts() {
         <>
           <section className="rounded-xl border p-4">
             <h3 className="font-bold">{invoice.invoice_number}</h3>
-            <p>{invoice.customer_name}</p>
+            <p>{customerLabel(invoice)}</p>
+
+            {invoice.customer_scope === "INDIVIDUAL" && (
+              <div className="mt-2 rounded-lg border bg-gray-50 p-3 text-sm">
+                <p>
+                  Walk-in Number: <strong>{invoice.walk_in_number}</strong>
+                </p>
+                <p>
+                  Mobile Number: <strong>{invoice.walk_in_mobile}</strong>
+                </p>
+              </div>
+            )}
+
+            {invoice.customer_scope === "HISTORICAL" && (
+              <p className="mt-2 text-sm text-amber-700">
+                Historical invoice without an individual Walk-in identity.
+              </p>
+            )}
             <p className="text-sm text-gray-500">
               Invoice Date: {invoice.invoice_date}
             </p>

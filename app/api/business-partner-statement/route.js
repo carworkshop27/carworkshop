@@ -71,6 +71,13 @@ export async function GET(request) {
     const params = new URL(request.url).searchParams;
 
     const partnerId = params.get("partnerId") || "";
+
+    // CW_PARTNER_WALK_IN_API_V1
+    const walkInCustomerId = params.get("walkInCustomerId") || "";
+
+    if (walkInCustomerId && (!partnerId || !UUID.test(walkInCustomerId))) {
+      return json({ error: "Invalid Walk-in identity" }, 400);
+    }
     const mode = params.get("mode") || "COMBINED";
     const dateFrom = params.get("dateFrom") || "";
     const dateTo = params.get("dateTo") || "";
@@ -86,7 +93,31 @@ export async function GET(request) {
           .order("partner_id")
       );
 
-      return json({ partners });
+      const walkInMasters = await readAll(() =>
+        supabaseAdmin
+          .from("crm_customers")
+          .select("id")
+          .eq("is_walk_in", true)
+          .order("id")
+      );
+
+      const masterIds = new Set(walkInMasters.map(row => row.id));
+
+      const walkInProfiles = await readAll(() =>
+        supabaseAdmin
+          .from("cw_walk_in_customers")
+          .select("id,customer_id,walk_in_number,mobile_number,is_active")
+          .order("mobile_number")
+          .order("id")
+      );
+
+      return json({
+        partners: partners.map(row => ({
+          ...row,
+          is_walk_in: masterIds.has(row.partner_id)
+        })),
+        walkInProfiles
+      });
     }
 
     if (!UUID.test(partnerId)) {
@@ -109,7 +140,7 @@ export async function GET(request) {
       await supabaseAdmin
         .from("crm_customers")
         .select(
-          "id,customer_number,first_name,last_name,phone,email,address,city,country,customer_vat,is_customer,is_supplier"
+          "id,customer_number,first_name,last_name,phone,email,address,city,country,customer_vat,is_customer,is_supplier,is_walk_in"
         )
         .eq("id", partnerId)
         .maybeSingle();
@@ -120,6 +151,32 @@ export async function GET(request) {
       return json({ error: "Business partner not found" }, 404);
     }
 
+    let walkInProfile = null;
+
+    if (walkInCustomerId) {
+      if (!partner.is_walk_in) {
+        return json({
+          error: "Mobile filtering is only available for Walk-in Customer"
+        }, 400);
+      }
+
+      const { data: profile, error: profileError } =
+        await supabaseAdmin
+          .from("cw_walk_in_customers")
+          .select("id,customer_id,walk_in_number,mobile_number")
+          .eq("id", walkInCustomerId)
+          .eq("customer_id", partnerId)
+          .maybeSingle();
+
+      if (profileError) throw new Error(profileError.message);
+
+      if (!profile) {
+        return json({ error: "Walk-in mobile number not found" }, 404);
+      }
+
+      walkInProfile = profile;
+    }
+
     // Include earlier transactions to calculate opening balances.
     // Include both categories to preserve separate AR/AP totals.
 
@@ -128,6 +185,10 @@ export async function GET(request) {
         .from("cw_business_partner_transactions")
         .select("*")
         .eq("partner_id", partnerId);
+
+      if (walkInProfile) {
+        query = query.eq("walk_in_customer_id", walkInProfile.id);
+      }
 
       if (dateTo) {
         query = query.lte("transaction_date", dateTo);
@@ -201,6 +262,11 @@ export async function GET(request) {
     return json({
       partner: {
         ...partner,
+        phone: partner.is_walk_in
+          ? (walkInProfile?.mobile_number || "")
+          : partner.phone,
+        walk_in_customer_id: walkInProfile?.id || null,
+        walk_in_mobile: walkInProfile?.mobile_number || null,
         partner_name: [
           partner.first_name,
           partner.last_name
@@ -208,6 +274,7 @@ export async function GET(request) {
       },
 
       filters: {
+        walkInCustomerId,
         mode,
         dateFrom,
         dateTo,

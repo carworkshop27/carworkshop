@@ -117,6 +117,7 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
           customerMap.set(`crm-${customer.id}`, {
             id: `crm-${customer.id}`,
             crmCustomerId: customer.id,
+            isWalkIn: customer.is_walk_in === true,
             name,
             address: customer.address || previous.address || "",
             phone: customer.phone || previous.phone || "",
@@ -144,6 +145,15 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
     };
   }, []);
 
+  // CW_WALK_IN_QUOTATION_UI_V1
+  const isWalkIn =
+    selectedCrmCustomerId === "bec958fc-7dd7-4204-b187-d59ac9fca6e5" ||
+    availableCustomers.some(
+      (customer) =>
+        customer.crmCustomerId === selectedCrmCustomerId &&
+        customer.isWalkIn
+    );
+
   const matchingCustomers = customerName.trim()
     ? availableCustomers.filter((customer) =>
         customer.name.toLocaleLowerCase().startsWith(
@@ -153,12 +163,26 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
     : [];
 
   const selectCustomer = (customer) => {
+
+    // CW_WALK_IN_QUOTATION_SELECTION_LOCK_V1
+    if (isWalkIn && quotationId) {
+      setShowCustomerSuggestions(false);
+      return;
+    }
     setSelectedCrmCustomerId(customer.crmCustomerId || "");
     setCustomerName(customer.name);
     setCustomerAddress(customer.address);
-    setContactNumber(customer.phone);
+    setContactNumber(
+      customer.isWalkIn
+        ? (
+            customer.crmCustomerId === selectedCrmCustomerId
+              ? contactNumber
+              : ""
+          )
+        : customer.phone
+    );
     setEmail(customer.email);
-    setCustomerVat(customer.customer_vat);
+    setCustomerVat(customer.isWalkIn ? "" : customer.customer_vat);
     setShowCustomerSuggestions(false);
   };
 
@@ -232,7 +256,11 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
     }
 
     if (!contactNumber.trim()) {
-      alert("Contact Number is required.");
+      alert(
+        isWalkIn
+          ? "Walk-in customer mobile number is required."
+          : "Contact Number is required."
+      );
       return;
     }
 
@@ -282,6 +310,10 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
       setCustomerNo(data?.quotation_no || "");
       setQuotationId(data?.id || quotationId);
       setSelectedCrmCustomerId(data?.customer_id || selectedCrmCustomerId);
+
+      if (isWalkIn && data?.contact_number) {
+        setContactNumber(data.contact_number);
+      }
 
       alert(
         `${quotationId ? "Quotation updated successfully." : "Quotation saved successfully."}\nQuotation No.: ${
@@ -1139,12 +1171,20 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
               <input
                 type="text"
                 value={customerName}
+                readOnly={isWalkIn && Boolean(quotationId)}
                 onChange={(e) => {
+                  if (isWalkIn) {
+                    setContactNumber("");
+                  }
                   setSelectedCrmCustomerId("");
                   setCustomerName(e.target.value);
                   setShowCustomerSuggestions(true);
                 }}
-                onFocus={() => setShowCustomerSuggestions(true)}
+                onFocus={() => {
+                  if (!(isWalkIn && quotationId)) {
+                    setShowCustomerSuggestions(true);
+                  }
+                }}
                 onBlur={() => setTimeout(() => setShowCustomerSuggestions(false), 150)}
                 autoComplete="off"
                 placeholder="Enter customer or company name"
@@ -1195,7 +1235,13 @@ export default function Quotation({ setActiveScreen, quotationToEdit = null }) {
                 type="tel"
                 value={contactNumber}
                 onChange={(e) => setContactNumber(e.target.value)}
-                placeholder="Enter contact number"
+                required={isWalkIn}
+                readOnly={isWalkIn && Boolean(quotationId)}
+                placeholder={
+                  isWalkIn
+                    ? "Enter mobile number (05XXXXXXXX)"
+                    : "Enter contact number"
+                }
                 className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               />
             </div>

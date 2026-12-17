@@ -264,6 +264,38 @@ export async function PUT(request) {
       );
     }
 
+    // CW_WALK_IN_MASTER_PROTECTION_V1
+
+    const { data: currentCustomer, error: lookupError } =
+      await supabaseAdmin
+        .from("crm_customers")
+        .select("id, is_walk_in")
+        .eq("id", id)
+        .maybeSingle();
+
+    if (lookupError) {
+      return Response.json(
+        { error: "Unable to verify customer identity." },
+        { status: 500 }
+      );
+    }
+
+    if (!currentCustomer) {
+      return Response.json(
+        { error: "Customer not found." },
+        { status: 404 }
+      );
+    }
+
+    if (currentCustomer.is_walk_in) {
+      return Response.json(
+        {
+          error: "The Walk-in Customer master is protected."
+        },
+        { status: 403 }
+      );
+    }
+
     if (!first_name) {
       return Response.json(
         { error: "First name is required." },
@@ -326,6 +358,7 @@ export async function PUT(request) {
       .from("crm_customers")
       .update(record)
       .eq("id", id)
+      .eq("is_walk_in", false)
       .select()
       .maybeSingle();
 

@@ -181,7 +181,8 @@ const [roleFilter, setRoleFilter] = useState("all");
   };
 
   const openEditCustomer = (record) => {
-    if (savingRef.current || !canEdit) return;
+    // CW_WALK_IN_MASTER_UI_PROTECTION_V1
+    if (savingRef.current || !canEdit || record.is_walk_in) return;
 
     setError("");
     setMessage("");
@@ -437,16 +438,21 @@ const [roleFilter, setRoleFilter] = useState("all");
             />
           </button>)}
 {/* CW_CUSTOMER_RECEIPTS_TAB_V1 */}
+{/* CW_CUSTOMER_RECEIPTS_BUTTON_STYLE_V1 */}
 {canAccessFinancials && (<button
   type="button"
+  disabled={saving}
   onClick={() => changeTab("customer-receipts")}
-  className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+  className={`flex items-center gap-3 rounded-xl px-6 py-3 shadow-sm ${
     tab === "customer-receipts"
-      ? "bg-blue-700 text-white"
-      : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+      ? "bg-violet-600 text-white"
+      : "border border-slate-300 bg-white text-slate-700"
   }`}
 >
-  Customer Receipts / سندات القبض
+  <Bilingual
+    en="Customer Receipts"
+    ar={"\u0633\u0646\u062f\u0627\u062a \u0627\u0644\u0642\u0628\u0636"}
+  />
 </button>)}
 
 {/* CW_ZATCA_CONFIGURATION_TAB_V1 */}
@@ -582,7 +588,12 @@ const [roleFilter, setRoleFilter] = useState("all");
                       >
                         {canEdit && (
                           <td className="sticky left-0 bg-white px-4 py-4">
-                            <button
+                            {record.is_walk_in ? (
+  <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-600">
+    Protected Master
+  </span>
+) : (
+  <button
                               type="button"
                               onClick={() => openEditCustomer(record)}
                               className="flex items-center gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-sm font-bold text-violet-700 hover:bg-violet-100"
@@ -590,6 +601,7 @@ const [roleFilter, setRoleFilter] = useState("all");
                               <Pencil size={16} />
                               Edit
                             </button>
+)}
                           </td>
                         )}
 

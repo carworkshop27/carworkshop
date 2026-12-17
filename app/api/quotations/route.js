@@ -2,6 +2,7 @@ import { enforceManagerApiAccess } from "../../../lib/managerApiGuard";
 import { NextResponse } from "next/server";
 import { requireWorkshopQuotationAccess } from "../../../lib/workshopAuth";
 import { supabaseServer } from "../../../lib/supabaseServer";
+import { supabaseAdmin } from "../../../lib/supabaseAdmin";
 
 const VAT_RATE = 15;
 
@@ -18,7 +19,7 @@ async function validateQuotationCustomer(body) {
 
   const { data, error } = await supabaseServer
     .from("crm_customers")
-    .select("id, first_name, last_name")
+    .select("id, first_name, last_name, is_walk_in")
     .eq("id", customerId)
     .maybeSingle();
 
@@ -49,7 +50,50 @@ async function validateQuotationCustomer(body) {
     };
   }
 
-  return { customerId: data.id };
+  // CW_WALK_IN_QUOTATION_CUSTOMER_V1
+  return {
+    customerId: data.id,
+    isWalkIn: data.is_walk_in === true,
+  };
+}
+
+// CW_WALK_IN_QUOTATION_IDENTITY_V1
+async function resolveQuotationWalkIn(customerValidation, contactNumber) {
+  if (!customerValidation.isWalkIn) {
+    return {
+      walkInCustomerId: null,
+      contactNumber,
+    };
+  }
+
+  const { data: mobile, error: mobileError } =
+    await supabaseAdmin.rpc("cw_normalize_walk_in_mobile", {
+      p_mobile: contactNumber,
+    });
+
+  if (mobileError || !mobile) {
+    return {
+      error: "A valid Saudi mobile number is required for Walk-in Customer.",
+      status: 400,
+    };
+  }
+
+  const { data: walkInCustomerId, error: resolveError } =
+    await supabaseAdmin.rpc("cw_resolve_walk_in_customer", {
+      p_mobile: mobile,
+    });
+
+  if (resolveError || !walkInCustomerId) {
+    return {
+      error: "Unable to resolve Walk-in customer identity.",
+      status: 400,
+    };
+  }
+
+  return {
+    walkInCustomerId,
+    contactNumber: mobile,
+  };
 }
 
 const roundMoney = (value) => Number(Number(value || 0).toFixed(2));
@@ -199,6 +243,18 @@ export async function POST(request) {
     const address = String(body.address || "").trim();
 
     const contactNumber = String(body.contactNumber || "").trim();
+
+    const walkInIdentity = await resolveQuotationWalkIn(
+      customerValidation,
+      contactNumber
+    );
+
+    if (walkInIdentity.error) {
+      return NextResponse.json(
+        { error: walkInIdentity.error },
+        { status: walkInIdentity.status }
+      );
+    }
 
     const email = String(body.email || "").trim();
     const customerVat = String(body.customerVat || "").trim();
@@ -352,9 +408,10 @@ export async function POST(request) {
       .insert({
         quotation_no: quotationNumber,
         customer_id: customerId,
+        walk_in_customer_id: walkInIdentity.walkInCustomerId,
         customer_name: customerName,
         address,
-        contact_number: contactNumber,
+        contact_number: walkInIdentity.contactNumber,
         email,
         customer_vat: customerVat || null,
         additional_discount: additionalDiscount,
@@ -517,9 +574,124 @@ export async function PUT(request) {
     const customerId = customerValidation.customerId;
 
     const quotationId = String(body.id || "").trim();
+
+    // CW_QUOTATION_UPDATE_INVOICE_PROTECTION_V1
+
+    if (!quotationId) {
+      return NextResponse.json(
+        { error: "Quotation ID is required." },
+        { status: 400 }
+      );
+    }
+
+    // CW_WALK_IN_QUOTATION_EDIT_PROTECTION_V1
+
+    const { data: currentQuotation, error: lookupError } =
+      await supabaseAdmin
+        .from("quotations")
+        .select("id, customer_id, walk_in_customer_id, contact_number")
+        .eq("id", quotationId)
+        .maybeSingle();
+
+    if (lookupError) {
+      return NextResponse.json(
+        { error: "Unable to verify existing quotation." },
+        { status: 500 }
+      );
+    }
+
+    if (!currentQuotation) {
+      return NextResponse.json(
+        { error: "Quotation not found." },
+        { status: 404 }
+      );
+    }
+
+    const walkInMasterId =
+      "bec958fc-7dd7-4204-b187-d59ac9fca6e5";
+
+    if (currentQuotation.customer_id === walkInMasterId) {
+      if (!currentQuotation.walk_in_customer_id) {
+        return NextResponse.json(
+          {
+            error: "Historical unallocated Walk-in quotation is protected."
+          },
+          { status: 409 }
+        );
+      }
+
+      if (!customerValidation.isWalkIn) {
+        return NextResponse.json(
+          {
+            error: "Walk-in customer conversion is not permitted."
+          },
+          { status: 409 }
+        );
+      }
+
+      const { data: normalizedMobile, error: mobileError } =
+        await supabaseAdmin.rpc("cw_normalize_walk_in_mobile", {
+          p_mobile: String(body.contactNumber || "").trim(),
+        });
+
+      if (mobileError || !normalizedMobile) {
+        return NextResponse.json(
+          { error: "A valid Saudi mobile number is required." },
+          { status: 400 }
+        );
+      }
+
+      if (normalizedMobile !== currentQuotation.contact_number) {
+        return NextResponse.json(
+          {
+            error: "The individual Walk-in customer cannot be reassigned."
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    for (const table of ["invoices", "tax_invoices"]) {
+      const { data: linkedInvoice, error: checkError } =
+        await supabaseServer
+          .from(table)
+          .select("id")
+          .eq("quotation_id", quotationId)
+          .limit(1)
+          .maybeSingle();
+
+      if (checkError) {
+        return NextResponse.json(
+          { error: "Unable to verify quotation invoice status." },
+          { status: 500 }
+        );
+      }
+
+      if (linkedInvoice) {
+        return NextResponse.json(
+          {
+            error: "This quotation cannot be modified because an invoice has already been generated."
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const customerName = String(body.customerName || "").trim();
     const address = String(body.address || "").trim();
     const contactNumber = String(body.contactNumber || "").trim();
+
+    const walkInIdentity = await resolveQuotationWalkIn(
+      customerValidation,
+      contactNumber
+    );
+
+    if (walkInIdentity.error) {
+      return NextResponse.json(
+        { error: walkInIdentity.error },
+        { status: walkInIdentity.status }
+      );
+    }
     const email = String(body.email || "").trim();
     const customerVat = String(body.customerVat || "").trim();
     const items = Array.isArray(body.items) ? body.items : [];
@@ -632,9 +804,10 @@ export async function PUT(request) {
       .from("quotations")
       .update({
         customer_id: customerId,
+        walk_in_customer_id: walkInIdentity.walkInCustomerId,
         customer_name: customerName,
         address,
-        contact_number: contactNumber,
+        contact_number: walkInIdentity.contactNumber,
         email,
         customer_vat: customerVat || null,
         additional_discount: additionalDiscount,

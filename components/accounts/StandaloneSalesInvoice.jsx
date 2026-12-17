@@ -160,7 +160,13 @@ export default function StandaloneSalesInvoice({
   const [customerMatches, setCustomerMatches] = useState([]);
   const [customerLoading, setCustomerLoading] = useState(false);
   const [customerError, setCustomerError] = useState("");
-  const [selectedCustomerId, setSelectedCustomerId] = useState(null);
+  const [selectedCustomerId, setSelectedCustomerId] =
+    useState(initialInvoice?.customer_id || null);
+
+  // CW_WALK_IN_STANDALONE_UI_V1
+  const walkInMasterId = "bec958fc-7dd7-4204-b187-d59ac9fca6e5";
+  const isWalkIn = selectedCustomerId === walkInMasterId;
+  const savedWalkIn = Boolean(savedInvoice?.walk_in_customer_id);
 
   // CW_CUSTOMER_SEARCH_BOTH_V1
   const searchCustomers = async () => {
@@ -212,17 +218,20 @@ export default function StandaloneSalesInvoice({
         ...crmRecords.map((customer) => ({
           id: `crm-${customer.id}`,
           originalId: customer.id,
+          isWalkIn: customer.is_walk_in === true,
           source: "CRM",
           name: [customer.first_name, customer.last_name]
             .filter(Boolean)
             .join(" ")
             .trim(),
-          phone: customer.phone || "",
+          phone: customer.is_walk_in ? "" : customer.phone || "",
           address: customer.address || "",
           customerVat: customer.customer_vat || "",
           email: customer.email || "",
         })),
-        ...quotations.map((quotation) => ({
+        ...quotations.filter(
+          (quotation) => quotation.customer_id !== walkInMasterId
+        ).map((quotation) => ({
           id: `quotation-${quotation.id}`,
           originalId: null,
           source: "Quotation",
@@ -273,16 +282,21 @@ export default function StandaloneSalesInvoice({
   };
 
   const selectExistingCustomer = (customer) => {
-    if (locked) return;
+    if (locked || issuing || saving || savedWalkIn) return;
+
+    if (customer.isWalkIn && savedInvoice?.id) {
+      setCustomerError("Create a new invoice for a Walk-in customer.");
+      return;
+    }
     setInvoice((previous) => ({
       ...previous,
       customer: customer.name || "",
-      customerPhone: customer.phone || "",
+      customerPhone: customer.isWalkIn ? "" : customer.phone || "",
       customerAddress: customer.address || "",
-      customerVat: String(customer.customerVat || "").trim(),
+      customerVat: customer.isWalkIn ? "" : String(customer.customerVat || "").trim(),
     }));
 
-    setSelectedCustomerId(customer.originalId || customer.id);
+    setSelectedCustomerId(customer.originalId || null);
     setCustomerSearch(customer.name || "");
     setCustomerMatches([]);
     setCustomerError("");
@@ -290,6 +304,9 @@ export default function StandaloneSalesInvoice({
   // CW_ISSUED_INVOICE_READ_ONLY_V1
   const updateInvoice = (key, value) => {
     if (locked || issuing || saving) return;
+
+    if (isWalkIn && ["customer", "customerVat"].includes(key)) return;
+    if (savedWalkIn && key === "customerPhone") return;
     setInvoice((previous) => ({ ...previous, [key]: value }));
   };
 
@@ -324,6 +341,8 @@ export default function StandaloneSalesInvoice({
   // CW_DRAFT_UNSAVED_PROTECTION_V1
   const currentDraftSignature = JSON.stringify({
     invoice: { ...invoice, number: "" },
+    // CW_WALK_IN_DRAFT_SIGNATURE_V1
+    walkInCustomerId: isWalkIn ? walkInMasterId : null,
     items,
     template,
   });
@@ -345,6 +364,11 @@ export default function StandaloneSalesInvoice({
       !/^[0-9]{15}$/.test(invoice.customerVat.trim())
     ) {
       setSaveError("Customer VAT number must contain exactly 15 digits.");
+      return;
+    }
+
+    if (isWalkIn && !invoice.customerPhone.trim()) {
+      setSaveError("Individual Walk-in mobile number is required.");
       return;
     }
 
@@ -378,6 +402,7 @@ export default function StandaloneSalesInvoice({
           company_name_ar: invoice.companyArabic,
           company_phone: invoice.companyPhone,
           company_address: invoice.companyAddress,
+          customer_id: isWalkIn ? walkInMasterId : undefined,
           customer_name: invoice.customer,
           customer_name_ar: invoice.customerArabic,
           customer_phone: invoice.customerPhone,
@@ -409,10 +434,31 @@ export default function StandaloneSalesInvoice({
         setSaveError("");
       }
 
+      const persistedInvoice = {
+        ...invoice,
+        number: result.invoice.status === "issued"
+          ? result.invoice.invoice_no
+          : "",
+        ...(isWalkIn
+          ? {
+              customer: result.invoice.customer_name,
+              customerPhone: result.invoice.customer_phone,
+              customerVat: result.invoice.customer_vat || "",
+            }
+          : {}),
+      };
+
       setSavedInvoice(result.invoice);
-      setSavedDraftSignature(currentDraftSignature);
+      setInvoice(persistedInvoice);
+
+      setSavedDraftSignature(JSON.stringify({
+        invoice: { ...persistedInvoice, number: "" },
+        walkInCustomerId: isWalkIn ? walkInMasterId : null,
+        items,
+        template,
+      }));
+
       setIssueError("");
-      updateInvoice("number", result.invoice.status === "issued" ? result.invoice.invoice_no : "");
     } catch (error) {
       setSaveError(error.message || "Failed to save invoice.");
     } finally {
@@ -913,6 +959,11 @@ if (numberedPages.length > 1) {
       <input
         type={type}
         value={invoice[key]}
+        required={isWalkIn && key === "customerPhone"}
+        readOnly={
+          (isWalkIn && key === "customer") ||
+          (savedWalkIn && key === "customerPhone")
+        }
         onChange={(event) => updateInvoice(key, event.target.value)}
         disabled={locked || issuing || saving}
         className={inputClass}
@@ -1864,7 +1915,9 @@ box-sizing: border-box !important;
 
         {selectedCustomerId && (
           <p className="mt-2 text-sm font-semibold text-emerald-700">
-            Existing customer selected.
+            {isWalkIn
+              ? "Walk-in Customer selected. Enter the individual mobile number."
+              : "Existing customer selected."}
           </p>
         )}
 
@@ -1988,11 +2041,14 @@ box-sizing: border-box !important;
           <div className="grid grid-cols-2 gap-3">
             {field("Customer Name", "customer")}
             {field("اسم العميل", "customerArabic")}
-            {field("Phone / الهاتف", "customerPhone")}
+            {field(
+              isWalkIn ? "Walk-in Mobile Number *" : "Phone / الهاتف",
+              "customerPhone"
+            )}
             {field("Address / العنوان", "customerAddress")}
 
             {/* CW_CUSTOMER_VAT_FIELD_V1 */}
-            {(!locked || invoice.customerVat) && (
+            {!isWalkIn && (!locked || invoice.customerVat) && (
               <label className="col-span-2 block">
                 <span className="mb-1 block text-xs font-semibold text-slate-600">
                   {"Customer VAT Number / \u0627\u0644\u0631\u0642\u0645 \u0627\u0644\u0636\u0631\u064a\u0628\u064a \u0644\u0644\u0639\u0645\u064a\u0644"}

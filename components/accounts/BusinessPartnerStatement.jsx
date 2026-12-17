@@ -53,6 +53,10 @@ function SummaryCard({ label, value, color = "text-slate-900" }) {
 
 export default function BusinessPartnerStatement() {
   const [partners, setPartners] = useState([]);
+
+  // CW_PARTNER_WALK_IN_UI_V1
+  const [walkInProfiles, setWalkInProfiles] = useState([]);
+  const [walkInCustomerId, setWalkInCustomerId] = useState("");
   const [partnerId, setPartnerId] = useState("");
   const [search, setSearch] = useState("");
   const [mode, setMode] = useState("COMBINED");
@@ -69,7 +73,10 @@ export default function BusinessPartnerStatement() {
 
     getData(endpoint)
       .then(result => {
-        if (active) setPartners(result.partners || []);
+        if (active) {
+          setPartners(result.partners || []);
+          setWalkInProfiles(result.walkInProfiles || []);
+        }
       })
       .catch(err => {
         if (active) setError(err.message);
@@ -82,6 +89,16 @@ export default function BusinessPartnerStatement() {
       active = false;
     };
   }, []);
+
+  const selectedPartner = partners.find(
+    row => row.partner_id === partnerId
+  );
+
+  const isWalkIn = Boolean(selectedPartner?.is_walk_in);
+
+  const mobileProfiles = walkInProfiles.filter(
+    row => row.customer_id === partnerId
+  );
 
   const filteredPartners = partners.filter(partner =>
     partner.partner_id === partnerId ||
@@ -106,6 +123,7 @@ export default function BusinessPartnerStatement() {
 
     try {
       const params = new URLSearchParams({
+        walkInCustomerId: isWalkIn ? walkInCustomerId : "",
         partnerId,
         mode,
         dateFrom,
@@ -126,6 +144,7 @@ export default function BusinessPartnerStatement() {
 
   const stale = data && (
     partnerId !== partner.id ||
+    walkInCustomerId !== (data.filters.walkInCustomerId || "") ||
     mode !== data.filters.mode ||
     dateFrom !== data.filters.dateFrom ||
     dateTo !== data.filters.dateTo
@@ -152,7 +171,8 @@ export default function BusinessPartnerStatement() {
         ["Partner Number", p.customer_number],
         ["Partner Name", p.partner_name],
         ["VAT Number", p.customer_vat || ""],
-        ["Phone", p.phone || ""],
+        [p.is_walk_in ? "Mobile Number" : "Phone",
+          p.is_walk_in ? (p.walk_in_mobile || "All Mobile Numbers") : (p.phone || "")],
         ["Email", p.email || ""],
         ["Address", p.address || ""],
         ["City", p.city || ""],
@@ -188,7 +208,7 @@ export default function BusinessPartnerStatement() {
         [],
         ["Net financial position is informational only."],
         ["Receivable and payable accounts remain independent."],
-        ["Credit-note and remaining sales-receipt integration is pending."]
+        ["Includes recorded sales receipts and posted sales credit-note entries."]
       ];
 
       const transactionRows = [
@@ -321,9 +341,189 @@ export default function BusinessPartnerStatement() {
     }
   };
 
+  // CW_PARTNER_PRINT_FIX_V2
   const printStatement = () => {
-    if (!data || stale) return;
-    window.print();
+    if (!data || stale || loading) return;
+
+    const statement = document.getElementById(
+      "cw-partner-statement-print"
+    );
+
+    if (!statement) {
+      setError("Statement is not available for printing.");
+      return;
+    }
+
+    const printWindow = window.open(
+      "",
+      "_blank",
+      "width=1200,height=900"
+    );
+
+    if (!printWindow) {
+      setError("Please allow pop-ups to print the statement.");
+      return;
+    }
+
+    const printDocument = printWindow.document;
+
+    printDocument.open();
+    printDocument.write(`
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+        <meta charset="UTF-8">
+        <title>Business Partner Statement</title>
+        <style>
+          @page {
+            size: A4 landscape;
+            margin: 10mm;
+          }
+
+          * {
+            box-sizing: border-box;
+          }
+
+          body {
+            font-family: Arial, sans-serif;
+            font-size: 11px;
+            color: #0f172a;
+            margin: 0;
+            background: white;
+            print-color-adjust: exact;
+            -webkit-print-color-adjust: exact;
+          }
+
+          h2 {
+            font-size: 20px;
+            margin: 0 0 12px;
+          }
+
+          h3 {
+            font-size: 13px;
+            margin: 0 0 10px;
+          }
+
+          p {
+            margin: 4px 0;
+          }
+
+          .grid {
+            display: grid;
+            gap: 8px;
+            grid-template-columns: repeat(2, 1fr);
+          }
+
+          .grid.md\\:grid-cols-3 {
+            grid-template-columns: repeat(3, 1fr);
+          }
+
+          .grid.lg\\:grid-cols-4 {
+            grid-template-columns: repeat(4, 1fr);
+          }
+
+          .border {
+            border: 1px solid #cbd5e1;
+          }
+
+          .rounded-xl, .rounded-2xl {
+            border-radius: 6px;
+          }
+
+          .p-4, .p-5 {
+            padding: 10px;
+          }
+
+          .space-y-5 > * + * {
+            margin-top: 12px;
+          }
+
+          .text-xl {
+            font-size: 17px;
+          }
+
+          .text-xs {
+            font-size: 10px;
+          }
+
+          .font-bold, .font-black {
+            font-weight: bold;
+          }
+
+          .text-right {
+            text-align: right;
+          }
+
+          .text-emerald-700 { color: #047857; }
+          .text-red-700 { color: #b91c1c; }
+          .text-blue-700 { color: #1d4ed8; }
+          .text-violet-700 { color: #6d28d9; }
+
+          table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 10px;
+          }
+
+          th, td {
+            border: 1px solid #cbd5e1;
+            padding: 7px;
+            text-align: left;
+          }
+
+          th {
+            background: #1e293b;
+            color: white;
+          }
+
+          td.text-right, th.text-right {
+            text-align: right;
+          }
+
+          thead {
+            display: table-header-group;
+          }
+
+          tr {
+            break-inside: avoid;
+          }
+
+          tfoot {
+            background: #f1f5f9;
+            font-weight: bold;
+          }
+
+          .overflow-x-auto {
+            overflow: visible;
+          }
+
+          .whitespace-nowrap {
+            white-space: nowrap;
+          }
+        </style>
+      </head>
+      <body></body>
+      </html>
+    `);
+
+    printDocument.close();
+
+    const content = printDocument.importNode(
+      statement,
+      true
+    );
+
+    printDocument.body.appendChild(content);
+
+    printWindow.onafterprint = () => {
+      printWindow.close();
+    };
+
+    printWindow.focus();
+
+    printWindow.setTimeout(() => {
+      printWindow.print();
+    }, 300);
   };
 
   return (
@@ -408,7 +608,11 @@ export default function BusinessPartnerStatement() {
                 <select
                   className={field}
                   value={partnerId}
-                  onChange={e => setPartnerId(e.target.value)}
+                  onChange={e => {
+                    setPartnerId(e.target.value);
+                    setWalkInCustomerId("");
+                    setData(null);
+                  }}
                   required
                 >
                   <option value="">
@@ -431,6 +635,35 @@ export default function BusinessPartnerStatement() {
               </label>
 
             </div>
+
+            {isWalkIn && (
+              <label className="block space-y-1 text-xs font-bold text-slate-600">
+                Walk-in Mobile Number
+
+                <select
+                  className={field}
+                  value={walkInCustomerId}
+                  onChange={e => {
+                    setWalkInCustomerId(e.target.value);
+                    setData(null);
+                  }}
+                >
+                  <option value="">All Mobile Numbers</option>
+
+                  {mobileProfiles.map(profile => (
+                    <option key={profile.id} value={profile.id}>
+                      {profile.mobile_number}
+                    </option>
+                  ))}
+                </select>
+
+                <span className="block font-normal text-slate-500">
+                  {walkInCustomerId
+                    ? "Selected mobile number financial history."
+                    : "Complete Walk-in Customer financial history."}
+                </span>
+              </label>
+            )}
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
 
@@ -536,7 +769,13 @@ export default function BusinessPartnerStatement() {
                 <p><strong>Partner:</strong> {partner.partner_name}</p>
                 <p><strong>Partner Number:</strong> {partner.customer_number}</p>
                 <p><strong>VAT Number:</strong> {partner.customer_vat || "-"}</p>
-                <p><strong>Phone:</strong> {partner.phone || "-"}</p>
+                <p>
+                  <strong>{partner.is_walk_in ? "Mobile Number:" : "Phone:"}</strong>
+                  {" "}
+                  {partner.is_walk_in
+                    ? (partner.walk_in_mobile || "All Mobile Numbers")
+                    : (partner.phone || "-")}
+                </p>
                 <p><strong>Email:</strong> {partner.email || "-"}</p>
               </div>
 
@@ -722,7 +961,7 @@ export default function BusinessPartnerStatement() {
 
           <p className="text-xs text-slate-500">
             Based on recorded ledger transactions.
-            Credit-note and remaining sales-receipt integration is pending.
+            Includes recorded sales receipts and posted sales credit-note entries.
           </p>
 
         </div>

@@ -1239,6 +1239,9 @@ export default function Home() {
               id: databaseJob.id,
               customer_id: databaseJob.customer_id,
               customerId: databaseJob.customer_id,
+              // CW_WALK_IN_JOB_AUTHORITY_V1
+              walk_in_customer_id: databaseJob.walk_in_customer_id ?? null,
+              walkInCustomerId: databaseJob.walk_in_customer_id ?? null,
               owner: databaseJob.owner,
               phone: databaseJob.phone,
               email: databaseJob.email,

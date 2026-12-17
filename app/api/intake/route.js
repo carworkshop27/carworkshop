@@ -31,7 +31,7 @@ export async function GET() {
 
     const { data, error } = await supabaseAdmin
       .from("crm_customers")
-      .select("id, first_name, last_name, phone")
+      .select("id, first_name, last_name, phone, is_walk_in")
       .order("first_name", { ascending: true })
       .order("last_name", { ascending: true });
 
@@ -265,13 +265,67 @@ export async function POST(request) {
       p_request_id: requestId
     };
 
-    const rpcName =
-      customerType === "new"
+    // CW_WALK_IN_INTAKE_CREATE_V1
+
+    let isWalkIn = false;
+    let walkInMobile = "";
+
+    if (customerType === "existing") {
+      const { data: selectedCustomer, error: customerError } =
+        await supabaseAdmin
+          .from("crm_customers")
+          .select("id, is_walk_in")
+          .eq("id", customerId)
+          .maybeSingle();
+
+      if (customerError) {
+        return Response.json(
+          { error: "Unable to verify customer." },
+          { status: 500 }
+        );
+      }
+
+      if (!selectedCustomer) {
+        return Response.json(
+          { error: "Customer not found." },
+          { status: 404 }
+        );
+      }
+
+      isWalkIn = selectedCustomer.is_walk_in === true;
+
+      if (isWalkIn) {
+        const { data: mobile, error: mobileError } =
+          await supabaseAdmin.rpc(
+            "cw_normalize_walk_in_mobile",
+            { p_mobile: normalizedPhone }
+          );
+
+        if (mobileError || !mobile) {
+          return Response.json(
+            {
+              error: "A valid Saudi mobile number is required for Walk-in Customer."
+            },
+            { status: 400 }
+          );
+        }
+
+        walkInMobile = mobile;
+      }
+    }
+
+    const rpcName = isWalkIn
+      ? "create_workshop_intake_walk_in"
+      : customerType === "new"
         ? "create_workshop_intake_new_customer"
         : "create_workshop_intake";
 
-    const rpcParameters =
-      customerType === "new"
+    const rpcParameters = isWalkIn
+      ? {
+          ...commonParameters,
+          p_mobile: walkInMobile
+        }
+      : customerType === "new"
         ? {
             ...commonParameters,
             p_customer_name: normalizedName,

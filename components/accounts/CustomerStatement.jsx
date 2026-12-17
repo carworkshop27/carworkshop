@@ -19,6 +19,21 @@ import {
 
 const API = "/api/customer-statement";
 
+// CW_WALK_IN_STATEMENT_UI_V1
+
+function selectionKey(customer) {
+  return customer?.selection_id || customer?.customer_id || "";
+}
+
+function searchableMobile(value) {
+  const digits = String(value || "")
+    .replace(/[٠-٩]/g, (digit) => "٠١٢٣٤٥٦٧٨٩".indexOf(digit))
+    .replace(/[۰-۹]/g, (digit) => "۰۱۲۳۴۵۶۷۸۹".indexOf(digit))
+    .replace(/\D/g, "");
+
+  return digits.replace(/^(00966|966|0)(?=5)/, "");
+}
+
 const fieldClass =
   "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 
@@ -121,7 +136,7 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
 
   const selectedCustomer = useMemo(
     () => customers.find(
-      (customer) => customer.customer_id === customerId
+      (customer) => selectionKey(customer) === customerId
     ),
     [customers, customerId]
   );
@@ -129,10 +144,23 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
   const filteredCustomers = useMemo(() => {
     const query = search.trim().toLowerCase();
 
-    return customers.filter((customer) =>
+    const mobileQuery = /^[+\d٠-٩۰-۹\s()-]+$/.test(query)
+      ? searchableMobile(query)
+      : "";
+
+    return customers
+      .filter((customer) =>
+        !customer.is_walk_in ||
+        customer.statement_scope === "CONSOLIDATED"
+      )
+      .filter((customer) =>
       `${customer.customer_number || ""} ${customer.customer_name || ""} ${customer.phone || ""}`
         .toLowerCase()
         .includes(query)
+      || (
+        mobileQuery &&
+        searchableMobile(customer.phone).includes(mobileQuery)
+      )
     );
   }, [customers, search]);
 
@@ -148,7 +176,7 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
 
       try {
         const data = await readApi(
-          API,
+          `${API}?includeWalkIn=true`,
           controller.signal
         );
 
@@ -157,10 +185,14 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
             ? data.customers
             : [];
 
-          setCustomers(rows);
+          setCustomers(rows.map((row) =>
+  row.statement_scope === "CONSOLIDATED"
+    ? { ...row, customer_name: "Walk-in Customer" }
+    : row
+));
 
           setCustomerId((previous) =>
-            rows.some((row) => row.customer_id === previous)
+            rows.some((row) => selectionKey(row) === previous)
               ? previous
               : ""
           );
@@ -187,7 +219,7 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
     setStatement(null);
     setStatementError("");
 
-    if (!customerId || invalidDateRange) {
+    if (!selectedCustomer || invalidDateRange) {
       setStatementLoading(false);
 
       return () => controller.abort();
@@ -198,8 +230,16 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
 
       try {
         const params = new URLSearchParams({
-          customerId
+          customerId: selectedCustomer.customer_id,
+          scope: selectedCustomer.statement_scope || "DEFAULT"
         });
+
+        if (selectedCustomer.walk_in_customer_id) {
+          params.set(
+            "walkInCustomerId",
+            selectedCustomer.walk_in_customer_id
+          );
+        }
 
         if (dateFrom) params.set("dateFrom", dateFrom);
         if (dateTo) params.set("dateTo", dateTo);
@@ -228,6 +268,7 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
     return () => controller.abort();
   }, [
     customerId,
+    selectedCustomer,
     dateFrom,
     dateTo,
     invalidDateRange,
@@ -256,13 +297,13 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
   }, []);
 
   function selectCustomer(customer) {
-    if (customer.customer_id === customerId) {
+    if (selectionKey(customer) === customerId) {
       setSearch("");
       setDropdownOpen(false);
       return;
     }
     setStatement(null);
-    setCustomerId(customer.customer_id);
+    setCustomerId(selectionKey(customer));
     setSearch("");
     setDropdownOpen(false);
   }
@@ -280,7 +321,12 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
   }
 
   const currentStatement =
-    statement?.customer?.customer_id === customerId &&
+    Boolean(selectedCustomer) &&
+    statement?.customer?.customer_id === selectedCustomer.customer_id &&
+    (statement?.customer?.statement_scope || "DEFAULT") ===
+      (selectedCustomer.statement_scope || "DEFAULT") &&
+    (statement?.customer?.walk_in_customer_id || null) ===
+      (selectedCustomer.walk_in_customer_id || null) &&
     (statement?.filters?.dateFrom || "") === dateFrom &&
     (statement?.filters?.dateTo || "") === dateTo
       ? statement
@@ -1247,7 +1293,7 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
                       {customersLoading
                         ? "Loading customers..."
                         : selectedCustomer
-                          ? `${selectedCustomer.customer_number} - ${selectedCustomer.customer_name}`
+                          ? `${selectedCustomer.is_walk_in ? "CUS-10019" : selectedCustomer.customer_number} - ${selectedCustomer.is_walk_in ? "Walk-in Customer" : selectedCustomer.customer_name}`
                           : "Select a customer"}
                     </span>
                   </span>
@@ -1283,7 +1329,7 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
                     onChange={(event) => setSearch(
                       event.target.value
                     )}
-                    placeholder="Search customer number, name or mobile..."
+                    placeholder="Search customer name, CUS/WI number or mobile..."
                     aria-label="Search customers"
                     className={fieldClass}
                   />
@@ -1292,11 +1338,11 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
 
                     {filteredCustomers.map((customer) => (
                       <button
-                        key={customer.customer_id}
+                        key={selectionKey(customer)}
                         type="button"
                         onClick={() => selectCustomer(customer)}
                         className={`w-full rounded-lg px-3 py-3 text-left hover:bg-blue-50 ${
-                          customer.customer_id === customerId
+                          selectionKey(customer) === customerId
                             ? "bg-blue-50 text-blue-700"
                             : ""
                         }`}
@@ -1306,7 +1352,14 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
                         </p>
 
                         <p className="mt-1 text-xs text-slate-500">
-                          {customer.phone || "No mobile number"}
+                          {customer.phone || (
+                            customer.is_walk_in
+                              ? "Walk-in group statement"
+                              : "No mobile number"
+                          )}
+                          {customer.is_active === false
+                            ? " - Inactive"
+                            : ""}
                         </p>
                       </button>
                     ))}
@@ -1321,11 +1374,55 @@ export default function CustomerStatement({ setActiveScreen, embedded = false })
                 </div>
               )}
 
-              {selectedCustomer && (
-                <p className="mt-2 text-xs font-semibold text-slate-500">
-                  Mobile: {selectedCustomer.phone || "-"}
-                </p>
-              )}
+              {/* CW_SINGLE_WALK_IN_STATEMENT_V2 */}
+
+{selectedCustomer?.is_walk_in ? (
+  <div className="mt-4 space-y-2">
+    <label className="block text-sm font-bold text-slate-700">
+      Walk-in Mobile Number
+    </label>
+
+    <select
+      className={fieldClass}
+      value={selectedCustomer.walk_in_customer_id || ""}
+      onChange={(event) => {
+        const profile = customers.find((row) =>
+          event.target.value
+            ? row.walk_in_customer_id === event.target.value
+            : row.statement_scope === "CONSOLIDATED"
+        );
+
+        if (profile) selectCustomer(profile);
+      }}
+    >
+      <option value="">All mobile numbers</option>
+
+      {customers
+        .filter((row) =>
+          row.statement_scope === "INDIVIDUAL" &&
+          row.walk_in_customer_id
+        )
+        .map((row) => (
+          <option
+            key={row.walk_in_customer_id}
+            value={row.walk_in_customer_id}
+          >
+            {row.phone}
+          </option>
+        ))}
+    </select>
+
+    <p className="text-xs text-slate-500">
+      {selectedCustomer.walk_in_customer_id
+        ? "Showing selected mobile number financial history."
+        : "Showing complete Walk-in Customer financial history."}
+    </p>
+  </div>
+) : selectedCustomer ? (
+  <p className="mt-2 text-xs font-semibold text-slate-500">
+    Mobile: {selectedCustomer.phone || "-"}
+  </p>
+) : null}
 
             </div>
 

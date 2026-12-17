@@ -62,6 +62,75 @@ function normalizeName(value) {
     .toLocaleLowerCase();
 }
 
+// CW_WALK_IN_STANDALONE_RESOLVER_V1
+async function resolveStandaloneWalkIn(body) {
+  const customerId = String(body.customer_id ?? "").trim();
+
+  if (!customerId) {
+    return { isWalkIn: false };
+  }
+
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerId)) {
+    return { error: "Invalid customer ID.", status: 400 };
+  }
+
+  const { data: customer, error: customerError } = await supabaseAdmin
+    .from("crm_customers")
+    .select("id, first_name, last_name, is_walk_in")
+    .eq("id", customerId)
+    .maybeSingle();
+
+  if (customerError) {
+    return { error: "Customer verification failed.", status: 500 };
+  }
+
+  if (!customer) {
+    return { error: "Selected customer was not found.", status: 400 };
+  }
+
+  if (!customer.is_walk_in) {
+    return { isWalkIn: false };
+  }
+
+  if (String(body.customer_vat ?? "").trim()) {
+    return { error: "Walk-in customer VAT must be empty.", status: 400 };
+  }
+
+  const phone = String(body.customer_phone ?? "").trim();
+
+  if (!phone || phone.length > 30) {
+    return { error: "A valid Walk-in mobile number is required.", status: 400 };
+  }
+
+  const { data: mobile, error: mobileError } = await supabaseAdmin.rpc(
+    "cw_normalize_walk_in_mobile",
+    { p_mobile: phone }
+  );
+
+  if (mobileError || !mobile) {
+    return { error: "A valid Saudi mobile number is required.", status: 400 };
+  }
+
+  const { data: identity, error: identityError } = await supabaseAdmin.rpc(
+    "cw_resolve_walk_in_customer",
+    { p_mobile: mobile }
+  );
+
+  if (identityError || !identity) {
+    return { error: "Unable to resolve individual Walk-in customer.", status: 400 };
+  }
+
+  return {
+    isWalkIn: true,
+    customerId: customer.id,
+    walkInCustomerId: identity,
+    customerName: [customer.first_name, customer.last_name]
+      .filter(Boolean)
+      .join(" "),
+    mobile,
+  };
+}
+
 async function registerInvoiceCustomer(invoice) {
   const fullName = String(invoice.customer_name || "").trim();
   const phone = normalizePhone(invoice.customer_phone);
@@ -89,6 +158,7 @@ async function registerInvoiceCustomer(invoice) {
       const { data, error } = await supabaseAdmin
         .from("crm_customers")
         .select("id, first_name, last_name, phone")
+        .eq("is_walk_in", false)
         .order("id", { ascending: true })
         .range(offset, offset + 499);
 
@@ -274,17 +344,30 @@ export async function POST(request) {
     const clean = (value) =>
       String(value ?? "").trim().slice(0, 1000);
 
+    // CW_WALK_IN_STANDALONE_CREATE_V1
+    const walkIn = await resolveStandaloneWalkIn(body);
+
+    if (walkIn.error) {
+      return respond(walkIn.error, walkIn.status);
+    }
+
     const record = {
       invoice_no: "",
+      ...(walkIn.isWalkIn
+        ? {
+            customer_id: walkIn.customerId,
+            walk_in_customer_id: walkIn.walkInCustomerId,
+          }
+        : {}),
       template_type: body.template_type,
       invoice_date: date,
       company_name: clean(body.company_name),
       company_name_ar: clean(body.company_name_ar),
       company_phone: clean(body.company_phone),
       company_address: clean(body.company_address),
-      customer_name: clean(body.customer_name),
+      customer_name: walkIn.isWalkIn ? walkIn.customerName : clean(body.customer_name),
       customer_name_ar: clean(body.customer_name_ar),
-      customer_phone: clean(body.customer_phone),
+      customer_phone: walkIn.isWalkIn ? walkIn.mobile : clean(body.customer_phone),
       customer_address: clean(body.customer_address),
       ...(Object.prototype.hasOwnProperty.call(body, "customer_vat")
         ? { customer_vat: customerVat || null }
@@ -318,7 +401,14 @@ export async function POST(request) {
 
     if (error) throw error;
 
-    const customerRegistration = await registerInvoiceCustomer(data);
+    const customerRegistration = walkIn.isWalkIn
+      ? {
+          status: "existing",
+          customerId: walkIn.customerId,
+          walkInCustomerId: walkIn.walkInCustomerId,
+          message: "Individual Walk-in customer linked successfully.",
+        }
+      : await registerInvoiceCustomer(data);
 
     return NextResponse.json(
       { success: true, invoice: data, customerRegistration },
@@ -363,7 +453,7 @@ export async function PUT(request) {
 
     const { data: existing, error: findError } = await supabaseAdmin
       .from("standalone_sales_invoices")
-      .select("id, invoice_no, template_type, status, issued_at, vat_amount")
+      .select("id, invoice_no, template_type, status, issued_at, vat_amount, customer_id, walk_in_customer_id, customer_phone")
       .eq("id", body.id)
       .maybeSingle();
 
@@ -459,15 +549,80 @@ export async function PUT(request) {
     const clean = (value) =>
       String(value ?? "").trim().slice(0, 1000);
 
+    // CW_WALK_IN_STANDALONE_UPDATE_V1
+    const walkInMasterId = "bec958fc-7dd7-4204-b187-d59ac9fca6e5";
+
+    const requestedCustomerId = String(
+      body.customer_id ?? existing.customer_id ?? ""
+    ).trim();
+
+    if (
+      existing.customer_id === walkInMasterId &&
+      !existing.walk_in_customer_id
+    ) {
+      return respond(
+        "Historical unallocated Walk-in invoices are protected.",
+        409
+      );
+    }
+
+    if (existing.walk_in_customer_id) {
+      if (requestedCustomerId !== existing.customer_id) {
+        return respond(
+          "Walk-in customer reassignment is not permitted.",
+          409
+        );
+      }
+
+      const { data: mobile, error: mobileError } =
+        await supabaseAdmin.rpc(
+          "cw_normalize_walk_in_mobile",
+          { p_mobile: String(body.customer_phone ?? "").trim() }
+        );
+
+      if (mobileError || mobile !== existing.customer_phone) {
+        return respond(
+          "The individual Walk-in mobile number cannot be changed.",
+          409
+        );
+      }
+    }
+
+    if (
+      !existing.walk_in_customer_id &&
+      requestedCustomerId === walkInMasterId
+    ) {
+      return respond(
+        "Create a new Walk-in invoice instead of converting an existing draft.",
+        409
+      );
+    }
+
+    const walkIn = await resolveStandaloneWalkIn({
+      ...body,
+      customer_id: requestedCustomerId,
+    });
+
+    if (walkIn.error) {
+      return respond(walkIn.error, walkIn.status);
+    }
+
+    if (
+      existing.walk_in_customer_id &&
+      walkIn.walkInCustomerId !== existing.walk_in_customer_id
+    ) {
+      return respond("Walk-in customer identity mismatch.", 409);
+    }
+
     const changes = {
       invoice_date: date,
       company_name: clean(body.company_name),
       company_name_ar: clean(body.company_name_ar),
       company_phone: clean(body.company_phone),
       company_address: clean(body.company_address),
-      customer_name: clean(body.customer_name),
+      customer_name: walkIn.isWalkIn ? walkIn.customerName : clean(body.customer_name),
       customer_name_ar: clean(body.customer_name_ar),
-      customer_phone: clean(body.customer_phone),
+      customer_phone: walkIn.isWalkIn ? walkIn.mobile : clean(body.customer_phone),
       customer_address: clean(body.customer_address),
       ...(Object.prototype.hasOwnProperty.call(body, "customer_vat")
         ? { customer_vat: customerVat || null }
@@ -504,7 +659,14 @@ export async function PUT(request) {
     if (error) throw error;
     if (!data) return respond("Invoice is no longer an editable draft.", 409);
 
-    const customerRegistration = await registerInvoiceCustomer(data);
+    const customerRegistration = walkIn.isWalkIn
+      ? {
+          status: "existing",
+          customerId: walkIn.customerId,
+          walkInCustomerId: walkIn.walkInCustomerId,
+          message: "Individual Walk-in customer preserved.",
+        }
+      : await registerInvoiceCustomer(data);
 
     return NextResponse.json({
       success: true,
